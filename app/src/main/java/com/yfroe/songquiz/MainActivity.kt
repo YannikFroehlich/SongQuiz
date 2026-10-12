@@ -520,6 +520,9 @@ private fun Turn(vm: GameViewModel) {
         }
         SoftButton("Anderer Song  ›", vm::skip, Modifier.weight(1f))
     }
+    if (vm.hitster && cards.isNotEmpty() && vm.tokens[vm.turn] >= 3) {
+        SoftButton("Karte kaufen · 3 Token", vm::buyCard, Modifier.fillMaxWidth().enter(4), enabled = vm.year != null)
+    }
     val song = vm.song
     if (vm.mode == Mode.CLASSIC && song != null) {
         if (vm.hint) {
@@ -782,7 +785,9 @@ private fun ClassicScoring(vm: GameViewModel, song: Song, color: Color) {
 @Composable
 private fun HitsterResult(vm: GameViewModel) {
     val cards = vm.timelines[vm.turn]
-    if (cards.isNotEmpty()) {
+    if (vm.bought) {
+        Text("Gekauft für 3 Token", style = MaterialTheme.typography.titleMedium, color = Brand.Muted)
+    } else if (cards.isNotEmpty()) {
         Text(
             "Gelegt: " + (vm.slot?.let { slotLabel(cards, it) } ?: "kein Platz – Zeit abgelaufen"),
             style = MaterialTheme.typography.titleMedium,
@@ -812,7 +817,8 @@ private fun HitsterResult(vm: GameViewModel) {
         }
     }
     var named by remember(vm.song) { mutableStateOf(false) }
-    ToggleChip("+1 Token: Titel & Künstler", named, playerColor(vm.turn)) { named = !named }
+    // Gekauft heisst nicht geraten, also auch kein Token fuers Nennen.
+    if (!vm.bought) ToggleChip("+1 Token: Titel & Künstler", named, playerColor(vm.turn)) { named = !named }
     var thief by remember(vm.song) { mutableStateOf<Int?>(null) }
     // Klauen kostet 1 Token, also nur wer noch einen hat.
     val thieves = vm.scores.indices.filter { it != vm.turn && vm.tokens[it] > 0 }

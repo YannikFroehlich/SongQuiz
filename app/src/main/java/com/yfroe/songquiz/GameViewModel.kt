@@ -30,6 +30,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.URL
@@ -79,7 +80,7 @@ fun freshFirst(shuffled: List<Long>, played: List<Long>): List<Long> {
     return shuffled.sortedBy { age[it] ?: -1 }
 }
 
-class Song(val id: Long, val artist: String, val title: String, val preview: String, val deezerYear: Int?)
+class Song(val id: Long, val artist: String, val title: String, val preview: String, val deezerYear: Int?, val isrc: String)
 
 // id = Deezer-Track, fuer den Link in der Songliste am Ende. year 0 = Jahr war beim Werten noch unbekannt.
 class Card(val year: Int, val title: String, val artist: String, val id: Long)
@@ -123,9 +124,11 @@ data class Game(
     // Hitster: richtig gelegt = Karte in die eigene Zeitleiste. Sonst darf sie ein anderer fuer 1 Token
     // klauen, der vor dem Aufloesen laut den richtigen Platz angesagt hat.
     // named = Spieler am Zug hat Titel und Kuenstler genannt, dafuer gibt es 1 Token (hoechstens 5).
-    fun placed(card: Card?, right: Boolean, thief: Int?, named: Boolean): Game {
+    // bought = Karte fuer 3 Tokens gekauft statt geraten.
+    fun placed(card: Card?, right: Boolean, thief: Int?, named: Boolean, bought: Boolean = false): Game {
         val k = tokens.toMutableList()
         if (named) k[turn] = minOf(k[turn] + 1, 5)
+        if (bought) k[turn] -= 3
         if (!right && thief != null) k[thief]--
         return copy(tokens = k).scored(card, null, 0, owner = if (right) turn else thief)
     }
@@ -170,6 +173,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     val out = mutableStateListOf<Int>()
     // Klassisch: Tipp mit den Anfangsbuchstaben genommen, kostet 1 Punkt
     var hint by mutableStateOf(false)
+    // Hitster: Karte fuer 3 Tokens gekauft, sie liegt automatisch richtig
+    var bought by mutableStateOf(false)
+        private set
     var slot by mutableStateOf<Int?>(null)
     var game by mutableStateOf(Game(emptyList()))
         private set
@@ -519,12 +525,21 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     // Kein Platz gewaehlt (Countdown abgelaufen) = falsch.
     val placedRight: Boolean?
         get() {
+            if (bought) return true // auch nach einer Jahr-Korrektur, die Karte wird nach Jahr einsortiert
             val cards = timelines[turn]
             if (cards.isNotEmpty() && slot == null) return false
             return year?.let { fitsSlot(cards.map(Card::year), slot ?: 0, it) }
         }
 
-    fun placeCard(thief: Int?, named: Boolean) = commit(game.placed(currentCard(), placedRight == true, thief, named))
+    fun placeCard(thief: Int?, named: Boolean) = commit(game.placed(currentCard(), placedRight == true, thief, named, bought))
+
+    // Hitster wie im Original: 3 Tokens, und die Karte kommt ohne Raten an den richtigen Platz.
+    fun buyCard() {
+        val y = year ?: return
+        slot = timelines[turn].count { it.year < y }
+        bought = true
+        reveal()
+    }
 
     fun score(points: Int) = commit(game.scored(currentCard(), answering, points, buzzer = buzzer))
 
@@ -549,6 +564,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val oldGame = game
         val oldBuzzed = buzzed
         val oldHint = hint
+        val oldBought = bought
         val oldSong = song
         val oldCover = cover
         val oldYear = year
@@ -561,6 +577,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             game = oldGame
             buzzed = oldBuzzed
             hint = oldHint
+            bought = oldBought
             song = oldSong
             cover = oldCover
             year = oldYear
@@ -624,6 +641,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         buzzed = false
         out.clear()
         hint = false
+        bought = false
         // Hoerprobe immer frisch holen: Deezer-Preview-Links laufen nach ein paar Minuten ab.
         val t = nextTrack()
         if (t.optString("preview").isEmpty()) throw IOException("Kein Hörbeispiel - nimm einen anderen Song")
@@ -656,6 +674,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         title = cleanTitle(t.getString("title_short")),
         preview = t.getString("preview"),
         deezerYear = parseYear(t.optString("release_date")),
+        isrc = t.optString("isrc"),
     )
 
     // Jahr wie bei einem normalen Zug: gesichert, sonst laut Deezer. Ganz ohne Jahr kommt der naechste Song.
@@ -686,21 +705,29 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         return found
     }
 
-    // Fruehestes Erscheinungsjahr aller passenden Singles. Fuer Hits zuverlaessig; reine Albumtracks
-    // haben meist keine Single und landen bei Gemini.
+    // Zuerst ueber die ISRC von Deezer: Sie gehoert zur Aufnahme, und MusicBrainz kennt deren erste
+    // Veroeffentlichung - auch bei Remastern und reinen Albumtracks. Sonst fruehestes Jahr aller passenden Singles.
     private suspend fun musicBrainzYear(s: Song): Int? {
+        if (s.isrc.isNotEmpty()) musicBrainz("isrc/${s.isrc}?fmt=json", "recordings")?.let { return it }
         fun quoted(text: String) = "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
         val query = "releasegroup:${quoted(s.title)} AND artist:${quoted(s.artist)} AND primarytype:single"
-        val url = "https://musicbrainz.org/ws/2/release-group?fmt=json&limit=25&query=" + URLEncoder.encode(query, "UTF-8")
+        return musicBrainz("release-group?fmt=json&limit=25&query=" + URLEncoder.encode(query, "UTF-8"), "release-groups")
+    }
+
+    // Fruehestes "first-release-date" der Treffer. Suchtreffer unter 90 % passen nicht sicher genug;
+    // ISRC-Treffer haben keinen score und zaehlen immer.
+    private suspend fun musicBrainz(path: String, key: String): Int? {
         repeat(3) {
             try {
-                val groups = getJson(url).optJSONArray("release-groups") ?: return null
-                return (0 until groups.length()).map { groups.getJSONObject(it) }
-                    .filter { it.optInt("score") >= 90 }
+                val items = getJson("https://musicbrainz.org/ws/2/$path").optJSONArray(key) ?: return null
+                return (0 until items.length()).map { items.getJSONObject(it) }
+                    .filter { it.optInt("score", 100) >= 90 }
                     .mapNotNull { parseYear(it.optString("first-release-date")) }
                     .minOrNull()
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: FileNotFoundException) {
+                return null // 404: MusicBrainz kennt die ISRC nicht
             } catch (e: Exception) {
                 // MusicBrainz erlaubt 1 Anfrage pro Sekunde und antwortet unter Last mit 503.
                 delay(1500)

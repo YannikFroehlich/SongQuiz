@@ -51,6 +51,15 @@ class GameTest {
     }
 
     @Test
+    fun boughtCardCostsThreeTokens() {
+        val g = Game(listOf(1, 1), timelines = listOf(listOf(card(1970)), listOf(card(1990))), tokens = listOf(4, 2))
+        val next = g.placed(song, right = true, thief = null, named = false, bought = true)
+        assertEquals(listOf(1970, 1985), next.timelines[0].map { it.year })
+        assertEquals(listOf(2, 1), next.scores)
+        assertEquals(listOf(1, 2), next.tokens)
+    }
+
+    @Test
     fun targetOnlyAtRoundEndExceptBuzzer() {
         val g = Game(listOf(10, 4), turn = 1)
         assertFalse(g.over(target = 10, buzzer = false)) // Spieler 1 ist noch dran
