@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -114,6 +115,8 @@ class MainActivity : ComponentActivity() {
                         Column(
                             Modifier
                                 .fillMaxSize()
+                                // Im Spiel bleibt das Display an, auch wenn lange niemand tippt.
+                                .then(if (screen == Screen.SETUP) Modifier else Modifier.keepScreenOn())
                                 .verticalScroll(rememberScrollState())
                                 .safeDrawingPadding()
                                 .padding(horizontal = 20.dp, vertical = 16.dp),

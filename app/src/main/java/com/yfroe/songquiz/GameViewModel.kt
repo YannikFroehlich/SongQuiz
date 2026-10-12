@@ -31,13 +31,14 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
 import kotlin.random.Random
 
 // Redaktionelle Deezer-Playlists: von Deezer selbst gepflegt, verschwinden nicht so schnell wie User-Playlists.
 val PLAYLISTS = listOf(
-    "Alles gemischt" to listOf(867825522L, 878989033L, 248297032L, 715215865L),
+    "Alles gemischt" to listOf(620264073L, 1470022445L, 867825522L, 878989033L, 248297032L, 715215865L),
     "60er" to listOf(620264073L),
     "70er" to listOf(1470022445L),
     "80er" to listOf(867825522L),
@@ -329,7 +330,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 // Kurzlinks aus der Deezer-App (link.deezer.com/s/...) leiten per 302 auf die Playlist weiter.
                 val id = playlistIdIn(link) ?: Regex("""https?://\S+""").find(link)?.value?.let { url ->
                     withContext(Dispatchers.IO) {
-                        val connection = URL(url).openConnection()
+                        val connection = connect(url)
                         connection.getInputStream().close()
                         playlistIdIn(connection.url.toString())
                     }
@@ -553,7 +554,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                errorText = "Fehler: ${e.message}"
+                errorText = if (e is SocketTimeoutException) "Keine Antwort vom Server – bitte nochmal versuchen" else "Fehler: ${e.message}"
             }
         }
     }
@@ -610,7 +611,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun loadImage(url: String) = withContext(Dispatchers.IO) {
-        URL(url).openStream().use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
+        connect(url).getInputStream().use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
     }
 
     private suspend fun lookupYear(s: Song) {
@@ -702,10 +703,16 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun getJson(url: String) = withContext(Dispatchers.IO) {
         // MusicBrainz sperrt Anfragen ohne aussagekraeftigen User-Agent.
-        val connection = URL(url).openConnection().apply { setRequestProperty("User-Agent", "SongQuiz/0.1 (private Android app)") }
+        val connection = connect(url).apply { setRequestProperty("User-Agent", "SongQuiz/0.1 (private Android app)") }
         JSONObject(connection.getInputStream().bufferedReader().use { it.readText() }).also { json ->
             // Deezer meldet Fehler (z.B. Quota) mit HTTP 200 und einem "error"-Objekt.
             json.optJSONObject("error")?.let { throw IOException(it.optString("message")) }
         }
+    }
+
+    // Ohne Zeitlimit wartet Java bei einem haengenden Server endlos.
+    private fun connect(url: String) = URL(url).openConnection().apply {
+        connectTimeout = 10_000
+        readTimeout = 10_000
     }
 }
