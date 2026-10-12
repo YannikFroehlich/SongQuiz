@@ -1,5 +1,6 @@
 package com.yfroe.songquiz
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -76,10 +77,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -163,6 +166,15 @@ private fun initial(vm: GameViewModel, i: Int) = vm.names[i].trim().take(1).uppe
 private fun unit(vm: GameViewModel, n: Int) = when {
     vm.hitster -> if (n == 1) "Karte" else "Karten"
     else -> if (n == 1) "Punkt" else "Punkte"
+}
+
+// Rangliste und Songliste als Text zum Teilen, z.B. in die WhatsApp-Gruppe.
+private fun resultText(vm: GameViewModel): String {
+    val ranking = vm.scores.indices.sortedByDescending { vm.scores[it] }
+        .mapIndexed { k, i -> "${k + 1}. ${vm.name(i)}: ${vm.scores[i]} ${unit(vm, vm.scores[i])}" }
+    val songs = vm.history.map { (if (it.year > 0) "${it.year}  " else "") + "${it.title} – ${it.artist}" }
+    return (listOf("🏆 Song-Quiz") + ranking + if (songs.isEmpty()) emptyList() else listOf("", "Gespielte Songs:") + songs)
+        .joinToString("\n")
 }
 
 private fun slotLabel(cards: List<Card>, i: Int) = when (i) {
@@ -466,13 +478,16 @@ private fun Turn(vm: GameViewModel) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             vm.scores.indices.forEach { i ->
+                // Wer es bei diesem Song schon nicht wusste, ist ausgegraut.
+                val out = i in vm.out
                 Box(
                     Modifier
                         .weight(1f)
                         .height(72.dp)
+                        .graphicsLayer { alpha = if (out) 0.25f else 1f }
                         .clip(RoundedCornerShape(20.dp))
                         .background(playerColor(i))
-                        .clickable(enabled = vm.song != null, role = Role.Button) {
+                        .clickable(enabled = vm.song != null && !out, role = Role.Button) {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             vm.buzz(i)
                         },
@@ -498,8 +513,27 @@ private fun Turn(vm: GameViewModel) {
         enabled = vm.song != null && (cards.isEmpty() || vm.slot != null),
     )
     Row(Modifier.enter(4), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        SoftButton("↺  Nochmal hören", vm::replay, Modifier.weight(1f), enabled = vm.song != null && !vm.buzzed)
+        if (vm.buzzed) {
+            SoftButton("✗  Weiß es nicht", vm::pass, Modifier.weight(1f))
+        } else {
+            SoftButton("↺  Nochmal hören", vm::replay, Modifier.weight(1f), enabled = vm.song != null)
+        }
         SoftButton("Anderer Song  ›", vm::skip, Modifier.weight(1f))
+    }
+    val song = vm.song
+    if (vm.mode == Mode.CLASSIC && song != null) {
+        if (vm.hint) {
+            Text(
+                hintFor(song.artist) + "\n" + hintFor(song.title),
+                Modifier.enter(4),
+                color = Brand.Sun,
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+            )
+        } else {
+            SoftButton("💡  Tipp: Anfangsbuchstaben (−1 Punkt)", { vm.hint = true }, Modifier.fillMaxWidth().enter(4))
+        }
     }
 
     if (cards.isNotEmpty()) {
@@ -615,7 +649,7 @@ private fun Reveal(vm: GameViewModel) {
             vm.hitster -> HitsterResult(vm)
             vm.answering != null -> ClassicScoring(vm, song, color)
             else -> {
-                Text("Niemand hat gedrückt.", style = MaterialTheme.typography.titleMedium, color = Brand.Muted)
+                Text("Niemand wusste es.", style = MaterialTheme.typography.titleMedium, color = Brand.Muted)
                 BigButton("Weiter", { vm.score(0) })
             }
         }
@@ -736,7 +770,9 @@ private fun ClassicScoring(vm: GameViewModel, song: Song, color: Color) {
             if (yearExact) yearOk = true
         }
     }
-    val points = listOf(artistOk, titleOk, yearOk, yearExact).count { it }
+    val hits = listOf(artistOk, titleOk, yearOk, yearExact).count { it }
+    val points = if (vm.hint) maxOf(hits - 1, 0) else hits
+    if (vm.hint) Text("Tipp genommen: −1 Punkt", style = MaterialTheme.typography.bodySmall, color = Brand.Muted)
     BigButton("Weiter  +$points", {
         vm.sound(if (points > 0) Sfx.Sound.RIGHT else Sfx.Sound.WRONG)
         vm.score(points)
@@ -775,10 +811,14 @@ private fun HitsterResult(vm: GameViewModel) {
             false -> ResultBadge("✗", "Falsch!", "Die Karte ist weg.", Brand.Wrong, shake = true)
         }
     }
+    var named by remember(vm.song) { mutableStateOf(false) }
+    ToggleChip("+1 Token: Titel & Künstler", named, playerColor(vm.turn)) { named = !named }
     var thief by remember(vm.song) { mutableStateOf<Int?>(null) }
-    if (right == false && vm.scores.size > 1) {
+    // Klauen kostet 1 Token, also nur wer noch einen hat.
+    val thieves = vm.scores.indices.filter { it != vm.turn && vm.tokens[it] > 0 }
+    if (right == false && thieves.isNotEmpty()) {
         Text(
-            "Wer vorher laut den richtigen Platz angesagt hat, klaut die Karte:",
+            "Wer vorher laut den richtigen Platz angesagt hat, klaut die Karte für 1 Token:",
             style = MaterialTheme.typography.titleSmall,
             textAlign = TextAlign.Center,
         )
@@ -786,7 +826,7 @@ private fun HitsterResult(vm: GameViewModel) {
             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            vm.scores.indices.filter { it != vm.turn }.forEach { i ->
+            thieves.forEach { i ->
                 ToggleChip(vm.name(i), thief == i, playerColor(i)) { thief = if (thief == i) null else i }
             }
         }
@@ -794,7 +834,7 @@ private fun HitsterResult(vm: GameViewModel) {
     val stolenBy = thief.takeIf { right == false }
     BigButton(
         if (stolenBy != null) "Karte an ${vm.name(stolenBy)}" else "Weiter",
-        { vm.placeCard(stolenBy) },
+        { vm.placeCard(stolenBy, named) },
         enabled = right != null,
     )
 }
@@ -851,7 +891,7 @@ private fun Scoreboard(vm: GameViewModel, modifier: Modifier = Modifier) {
                 Avatar(initial(vm, i), color, 36.dp, ring = i == vm.answering && vm.screen != Screen.END)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        vm.name(i) + if (score > 0 && score == best) "  👑" else "",
+                        vm.name(i) + (if (vm.hitster) "  · ${vm.tokens[i]} Token" else "") + if (score > 0 && score == best) "  👑" else "",
                         fontWeight = if (i == vm.answering) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -916,6 +956,11 @@ private fun End(vm: GameViewModel) {
         }
     }
     BigButton("Neues Spiel", vm::newGame, Modifier.enter(8))
+    val context = LocalContext.current
+    SoftButton("Ergebnis teilen", {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, resultText(vm))
+        context.startActivity(Intent.createChooser(send, null))
+    }, Modifier.fillMaxWidth().enter(8))
     // Letzter Zug hat das Spiel beendet, war aber falsch abgehakt.
     vm.undo?.let { TextButton(onClick = it) { Text("↶ Rückgängig") } }
     if (vm.history.isNotEmpty()) {

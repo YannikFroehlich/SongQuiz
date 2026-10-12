@@ -59,6 +59,9 @@ private val VERSION_SUFFIX = Regex(
 
 fun cleanTitle(title: String) = title.replace(VERSION_SUFFIX, "").trim()
 
+// Tipp: nur die Anfangsbuchstaben bleiben, "Billie Jean" -> "B_____ J___". (?U) damit Umlaute als Buchstaben zaehlen.
+fun hintFor(text: String) = text.replace(Regex("""(?U)\B\w"""), "_")
+
 fun parseYear(text: String) = Regex("""\b(19|20)\d{2}\b""").find(text)?.value?.toInt()
 
 // "https://www.deezer.com/de/playlist/123?utm=..." oder nur "123" -> 123
@@ -122,6 +125,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     // Hat beim Buzzer-Modus schon jemand gedrueckt? Dann steht er in turn.
     var buzzed by mutableStateOf(false)
         private set
+    // Buzzer: wer bei diesem Song schon gedrueckt und es doch nicht gewusst hat
+    val out = mutableStateListOf<Int>()
+    // Klassisch: Tipp mit den Anfangsbuchstaben genommen, kostet 1 Punkt
+    var hint by mutableStateOf(false)
+    // Hitster-Tokens wie im Original: Start mit 2, +1 fuer Titel und Kuenstler, Klauen kostet 1.
+    val tokens = mutableStateListOf<Int>()
     val timelines = mutableStateListOf<List<Card>>()
     var slot by mutableStateOf<Int?>(null)
     val scores = mutableStateListOf<Int>()
@@ -154,6 +163,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private var ready = false
     private var background = false
     private var resumeLater = false
+    private var pausedByBuzz = false
     private var clipStart = 0
     private var job: Job? = null
     private var timer: Job? = null
@@ -201,6 +211,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             .put("deck", JSONArray(deck))
             .put("timelines", JSONArray(timelines.map(::cardsJson)))
             .put("history", cardsJson(history))
+            .put("tokens", JSONArray(tokens.toList()))
         settings.edit().putString("game", game.toString()).apply()
     }
 
@@ -224,6 +235,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             }
             history.clear()
             game.optJSONArray("history")?.let { history += cardsOf(it) }
+            // Spielstaende von vor den Tokens: alle bei 0
+            val savedTokens = game.optJSONArray("tokens")
+            tokens.clear()
+            repeat(scores.size) { tokens += savedTokens?.optInt(it) ?: 0 }
             turn = game.getInt("turn")
             deck.isNotEmpty()
         } catch (e: JSONException) {
@@ -281,6 +296,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 repeat(names.size) { timelines += if (hitster) listOf(startCard()) else emptyList() }
                 scores.clear()
                 timelines.forEach { scores += it.size }
+                tokens.clear()
+                repeat(names.size) { tokens += if (hitster) 2 else 0 }
                 history.clear()
                 undo = null
                 turn = 0
@@ -371,10 +388,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         screen = Screen.REVEAL
     }
 
-    // Zaehlt nur, solange die App im Vordergrund ist (wie die Musik), und loest bei 0 automatisch auf.
     private fun startTimer() {
-        timer?.cancel()
         remaining = countdown
+        runTimer()
+    }
+
+    // Zaehlt nur, solange die App im Vordergrund ist (wie die Musik), und loest bei 0 automatisch auf.
+    private fun runTimer() {
+        timer?.cancel()
         if (countdown == 0) return
         timer = viewModelScope.launch {
             while (remaining > 0) {
@@ -435,14 +456,26 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun skip() = launchJob { loadSong() }
 
-    // Buzzer: Musik und Countdown stoppen, Spieler i antwortet.
+    // Buzzer: Musik und Countdown anhalten, Spieler i antwortet.
     fun buzz(i: Int) {
-        if (buzzed) return
+        if (buzzed || i in out) return
         turn = i
         buzzed = true
         timer?.cancel()
-        stopMusic()
+        pausedByBuzz = ready && player?.isPlaying == true
+        if (pausedByBuzz) player?.pause()
+        playing = false
         sound(Sfx.Sound.BUZZ)
+    }
+
+    // Wer gedrueckt hat, weiss es doch nicht: fuer diesen Song raus, die anderen duerfen wieder.
+    fun pass() {
+        out += turn
+        buzzed = false
+        if (out.size == scores.size) return reveal()
+        if (pausedByBuzz) player?.run { start(); playing = true }
+        pausedByBuzz = false
+        runTimer()
     }
 
     // null, solange das Jahr noch gesucht wird. Leere Zeitleiste: erste Karte ist immer richtig.
@@ -454,13 +487,19 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             return year?.let { fitsSlot(cards.map(Card::year), slot ?: 0, it) }
         }
 
-    // Hitster: richtig gelegt = Karte in die eigene Zeitleiste. Sonst darf sie ein anderer klauen,
-    // der vor dem Aufloesen laut den richtigen Platz angesagt hat.
-    fun placeCard(thief: Int?) = score(0, owner = if (placedRight == true) turn else thief)
+    // Hitster: richtig gelegt = Karte in die eigene Zeitleiste. Sonst darf sie ein anderer fuer 1 Token
+    // klauen, der vor dem Aufloesen laut den richtigen Platz angesagt hat.
+    // named = Spieler am Zug hat Titel und Kuenstler genannt, dafuer gibt es 1 Token (hoechstens 5).
+    fun placeCard(thief: Int?, named: Boolean) {
+        val back = snapshot()
+        val right = placedRight == true
+        if (named) tokens[turn] = minOf(tokens[turn] + 1, 5)
+        if (!right && thief != null) tokens[thief]--
+        score(0, if (right) turn else thief, back)
+    }
 
     // owner bekommt den Song als Karte in die Zeitleiste und dafuer 1 Punkt (nur Hitster).
-    fun score(points: Int, owner: Int? = null) {
-        val back = snapshot()
+    fun score(points: Int, owner: Int? = null, back: () -> Unit = snapshot()) {
         song?.let { s ->
             val card = Card(year ?: 0, s.title, s.artist, s.id)
             history += card
@@ -487,8 +526,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val oldScores = scores.toList()
         val oldTimelines = timelines.toList()
         val oldHistory = history.toList()
+        val oldTokens = tokens.toList()
         val oldTurn = turn
         val oldBuzzed = buzzed
+        val oldHint = hint
         val oldSong = song
         val oldCover = cover
         val oldYear = year
@@ -504,8 +545,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             timelines += oldTimelines
             history.clear()
             history += oldHistory
+            tokens.clear()
+            tokens += oldTokens
             turn = oldTurn
             buzzed = oldBuzzed
+            hint = oldHint
             song = oldSong
             cover = oldCover
             year = oldYear
@@ -567,6 +611,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         year = null
         slot = null
         buzzed = false
+        out.clear()
+        hint = false
         // Hoerprobe immer frisch holen: Deezer-Preview-Links laufen nach ein paar Minuten ab.
         val t = nextTrack()
         if (t.optString("preview").isEmpty()) throw IOException("Kein Hörbeispiel - nimm einen anderen Song")
@@ -680,7 +726,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 clipStart = if (clip > 0) Random.nextInt((it.duration - clip * 1000).coerceAtLeast(1)) else 0
                 it.seekTo(clipStart)
                 ready = true
-                if (background) resumeLater = true else { it.start(); playing = true }
+                when {
+                    background -> resumeLater = true
+                    buzzed -> pausedByBuzz = true // jemand hat schon vor dem ersten Ton gedrueckt
+                    else -> { it.start(); playing = true }
+                }
                 watchClip()
             }
             setOnCompletionListener { playing = false }
@@ -699,6 +749,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         ready = false
         playing = false
         resumeLater = false
+        pausedByBuzz = false
     }
 
     private suspend fun getJson(url: String) = withContext(Dispatchers.IO) {

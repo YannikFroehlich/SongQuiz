@@ -18,6 +18,14 @@ class HelpersTest {
     }
 
     @Test
+    fun hintFor() {
+        assertEquals("B_______ R_______", hintFor("Bohemian Rhapsody"))
+        assertEquals("9_ L__________", hintFor("99 Luftballons"))
+        assertEquals("M_____ M_____-W" + "_".repeat(11), hintFor("Marius Müller-Westernhagen")) // ü zaehlt als Buchstabe
+        assertEquals("D__'t S___ M_ N__", hintFor("Don't Stop Me Now"))
+    }
+
+    @Test
     fun parseYear() {
         assertEquals(1975, parseYear("1975"))
         assertEquals(1975, parseYear("Der Song erschien 1975."))
