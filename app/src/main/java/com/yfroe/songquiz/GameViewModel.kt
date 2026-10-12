@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.media.PlaybackParams
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -55,6 +56,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var effect by mutableStateOf(Effect.NONE)
     // Jeder 5. Song zaehlt doppelt (nicht im Hitster, da zaehlen Karten)
     var bonusRounds by mutableStateOf(true)
+    // Nur die bekanntere Haelfte jeder Playlist (nach Deezer-Beliebtheit "rank")
+    var hitsOnly by mutableStateOf(false)
     // Treffer der Playlist-Suche
     val found = mutableStateListOf<FoundPlaylist>()
     var remaining by mutableStateOf(0)
@@ -161,6 +164,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         // "vocals": Einstellung von vor den Effekten
         effect = Effect.valueOf(settings.getString("effect", null) ?: if (settings.getBoolean("vocals", true)) "NONE" else "NO_VOCALS")
         bonusRounds = settings.getBoolean("bonus", bonusRounds)
+        hitsOnly = settings.getBoolean("hits", hitsOnly)
         stats = loadStats()
         // Laufendes Spiel fortsetzen (z.B. nachdem Android die App im Hintergrund beendet hat).
         // Der Spieler am Zug bekommt einen neuen Song, weil der alte Preview-Link abgelaufen ist.
@@ -208,6 +212,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             .putInt("clip", clip)
             .putString("effect", effect.name)
             .putBoolean("bonus", bonusRounds)
+            .putBoolean("hits", hitsOnly)
             .apply()
     }
 
@@ -240,6 +245,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     val data = getJson("https://api.deezer.com/playlist/$id/tracks?limit=2000").getJSONArray("data")
                     (0 until data.length()).map { data.getJSONObject(it) }
                         .filter { it.optBoolean("readable") && it.optString("preview").isNotEmpty() }
+                        // Pro Playlist, damit beim Mischen die 60er nicht gegen die heute beliebteren 2010er verlieren.
+                        .let { tracks -> if (hitsOnly) tracks.sortedByDescending { it.optInt("rank") }.take((tracks.size + 1) / 2) else tracks }
                 }
                     // Derselbe Song unter mehreren Deezer-IDs (Single, Album, Compilation) kommt nur einmal dran.
                     .distinctBy { songKey(it.getJSONObject("artist").getString("name"), it.optString("title_short").ifEmpty { it.getString("title") }) }
@@ -387,22 +394,27 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun replay() {
-        if (ready) player?.run { seekTo(clipStart); start(); playing = true; watchClip() }
+        // watchClip zuerst: setzt die Lautstaerke fuers Einblenden, bevor der Ton losgeht.
+        if (ready) player?.run { seekTo(clipStart); watchClip(); start(); playing = true }
     }
 
     // Haelt die kurze Hoerprobe nach clip Sekunden an. Zaehlt nur, solange wirklich Musik laeuft,
-    // damit eine Pause im Hintergrund nicht mitzaehlt.
+    // damit eine Pause im Hintergrund nicht mitzaehlt. Blendet weich ein (0,5 s) und aus (1 s) statt hart zu schneiden.
     private fun watchClip() {
         clipWatch?.cancel()
         val p = player ?: return
         if (clip == 0) return
         clipWatch = viewModelScope.launch {
-            var left = clip * 1000
-            while (left > 0) {
-                delay(100)
-                if (p.isPlaying) left -= 100
+            val total = clip * 1000
+            var played = 0
+            while (played < total) {
+                val volume = minOf(1f, played / 500f, (total - played) / 1000f)
+                p.setVolume(volume, volume)
+                delay(50)
+                if (p.isPlaying) played += 50
             }
             p.pause()
+            p.setVolume(1f, 1f)
             playing = false
         }
     }
@@ -498,6 +510,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     // Bonusrunde: jeder 5. Song zaehlt doppelt.
     val bonus get() = bonusRounds && !hitster && game.bonus
+
+    // Ziel erreicht, aber Gleichstand an der Spitze: Es wird weitergespielt.
+    val tiebreak get() = game.reached(target) && game.tied
 
     fun score(points: Int) =
         commit(game.scored(currentCard(), answering, if (bonus) 2 * points else points, buzzer = buzzer), answering, points > 0)
@@ -674,9 +689,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val t = nextTrack()
         if (t.optString("preview").isEmpty()) throw IOException("Kein Hörbeispiel - nimm einen anderen Song")
         val s = songOf(t)
-        val wav = if (effect == Effect.NONE) null else withEffect(s.preview)
+        val wav = if (effect == Effect.NONE || effect == Effect.CHIPMUNK) null else withEffect(s.preview)
         song = s
-        play(s.preview, wav) // laedt schon waehrend des 3-2-1
+        play(s.preview, wav, chipmunk = effect == Effect.CHIPMUNK) // laedt schon waehrend des 3-2-1
         // 3-2-1 vor jedem Song, fuer die Spannung. Musik und Rate-Countdown starten erst danach.
         for (n in 3 downTo 1) {
             intro = n
@@ -836,8 +851,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // wav = Hoerprobe ohne Gesang aus dem Speicher, sonst wird url gestreamt.
-    private fun play(url: String, wav: ByteArray?) {
+    // wav = Hoerprobe mit Effekt aus dem Speicher, sonst wird url gestreamt. chipmunk = schneller und hoeher.
+    private fun play(url: String, wav: ByteArray?, chipmunk: Boolean = false) {
         ready = false
         player = MediaPlayer().apply {
             setAudioAttributes(
@@ -847,13 +862,15 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     .build()
             )
             if (wav != null) setDataSource(BytesSource(wav)) else setDataSource(url)
+            // Vor prepare setzen: Danach wuerde es die Wiedergabe sofort starten, auch waehrend des 3-2-1.
+            if (chipmunk) playbackParams = PlaybackParams().setSpeed(1.25f).setPitch(1.6f)
             setOnPreparedListener {
                 // Kurze Hoerprobe an zufaelliger Stelle, damit es nicht immer das Intro ist.
                 clipStart = if (clip > 0) Random.nextInt((it.duration - clip * 1000).coerceAtLeast(1)) else 0
                 it.seekTo(clipStart)
                 ready = true
-                startIfReady()
                 watchClip()
+                startIfReady()
             }
             setOnCompletionListener { playing = false }
             setOnErrorListener { _, _, _ ->

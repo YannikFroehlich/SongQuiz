@@ -198,5 +198,10 @@ class GameTest {
         val second = Game(listOf(10, 4), turn = 0, starter = 1)
         assertFalse(second.over(target = 10, buzzer = false))
         assertTrue(second.copy(turn = 1).over(target = 10, buzzer = false))
+        // Gleichstand an der Spitze: Stechen, auch beim Buzzer
+        val tie = Game(listOf(11, 11, 3))
+        assertFalse(tie.over(target = 10, buzzer = false))
+        assertFalse(tie.over(target = 10, buzzer = true))
+        assertTrue(tie.copy(scores = listOf(12, 11, 3)).over(target = 10, buzzer = false))
     }
 }

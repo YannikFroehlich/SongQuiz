@@ -17,16 +17,19 @@ herum. Für Teams einfach Teamnamen statt Spielernamen eintragen.
   nicht weiß, ist für den Song raus, und die anderen dürfen nochmal.
 
 Die Hörproben von Deezer sind meist der Refrain, in dem der Titel gesungen wird. Dagegen gibt es unter
-"Regeln" Effekte: **Ohne Gesang** (Stimme in der Stereomitte herausgerechnet), **Rückwärts** und **Durch die
-Wand** (stark gedämpft, Text kaum zu verstehen). Beim Auflösen läuft der Song im Original.
+"Regeln" Effekte: **Ohne Gesang** (Stimme in der Stereomitte herausgerechnet), **Rückwärts**, **Durch die
+Wand** (stark gedämpft, Text kaum zu verstehen) und **Mickey Maus** (schneller und höher). Beim Auflösen
+läuft der Song im Original.
 
-Außerdem: 3-2-1 vor jedem Song, Countdown, kurze Hörprobe an zufälliger Stelle (10 s oder 5 s),
-Bonusrunde (jeder 5. Song zählt doppelt, nicht im Hitster), Playlists suchen oder per Deezer-Link
-hinzufügen und mehrere mischen, letzten Zug rückgängig machen, Spieler mitten im Spiel dazunehmen oder
-rausnehmen, Spiel jederzeit mit ✕ oder der Zurück-Taste beenden, Highlights (ältester und neuester Song,
-bester Song, Songs ohne Punkte), Songliste und Ergebnis zum Teilen am Ende, Statistik über alle Spiele
-(Siege und wer welches Jahrzehnt am besten kennt). Im Querformat stehen die Inhalte in zwei Spalten. Ein
-laufendes Spiel wird gespeichert und beim nächsten Start fortgesetzt.
+Außerdem: 3-2-1 vor jedem Song, Countdown, kurze Hörprobe an zufälliger Stelle (10 s oder 5 s, weich ein-
+und ausgeblendet), "Nur Hits" (die bekanntere Hälfte jeder Playlist nach Deezer-Beliebtheit), Bonusrunde
+(jeder 5. Song zählt doppelt, nicht im Hitster), Stechen bei Gleichstand am Punkteziel, Playlists
+suchen oder per Deezer-Link hinzufügen und mehrere mischen, letzten Zug rückgängig machen, Spieler
+mitten im Spiel dazunehmen oder rausnehmen, Spiel jederzeit mit ✕ oder der Zurück-Taste beenden,
+Highlights (ältester und neuester Song, bester Song, Songs ohne Punkte), Songliste und Ergebnis zum
+Teilen am Ende, Statistik über alle Spiele (Siege und wer welches Jahrzehnt am besten kennt). Im
+Querformat stehen die Inhalte in zwei Spalten. Ein laufendes Spiel wird gespeichert und beim nächsten
+Start fortgesetzt.
 
 Alles kostenlos: Deezer-API ohne Key, MusicBrainz ohne Key, Gemini über den Gratis-Tarif von Firebase AI Logic.
 

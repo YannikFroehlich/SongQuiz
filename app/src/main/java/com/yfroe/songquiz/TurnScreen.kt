@@ -82,6 +82,7 @@ internal fun Turn(vm: GameViewModel) {
         Text("Wer weiß es?", Modifier.enter(0), style = MaterialTheme.typography.headlineLarge, color = color)
     }
     if (vm.bonus) Text("★ Bonusrunde: doppelte Punkte", Modifier.enter(0), color = Brand.Sun, fontWeight = FontWeight.Bold)
+    if (vm.tiebreak) Text("⚔ Stechen: Gleichstand an der Spitze", Modifier.enter(0), color = Brand.Coral, fontWeight = FontWeight.Bold)
 
     // Im Querformat kleiner, damit Platte und Countdown ohne Scrollen auf den Bildschirm passen.
     val vinylSize = if (isLandscape()) Modifier.widthIn(max = 220.dp) else Modifier

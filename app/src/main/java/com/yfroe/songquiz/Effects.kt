@@ -13,11 +13,12 @@ import kotlin.math.exp
 
 // Effekte auf die Hoerprobe, damit der Titel im Refrain nicht einfach mitgesungen wird: ohne Gesang, rueckwaerts
 // oder gedaempft wie durch die Wand. Die Melodie bleibt erkennbar, der Text kaum.
-enum class Effect { NONE, NO_VOCALS, REVERSE, MUFFLED }
+// CHIPMUNK (Mickey Maus, schneller und hoeher) braucht keine Umrechnung, das macht MediaPlayer selbst.
+enum class Effect { NONE, NO_VOCALS, REVERSE, MUFFLED, CHIPMUNK }
 
 // Rechnet die Hoerprobe um, Ergebnis immer mono. null = nichts zu tun (oder ohne Gesang bei Mono-Aufnahme).
 fun applyEffect(pcm: ShortArray, channels: Int, rate: Int, effect: Effect): ShortArray? = when (effect) {
-    Effect.NONE -> null
+    Effect.NONE, Effect.CHIPMUNK -> null
     Effect.NO_VOCALS -> if (channels == 2) removeVocals(pcm, rate) else null
     Effect.REVERSE -> mono(pcm, channels).reversedArray()
     Effect.MUFFLED -> muffle(mono(pcm, channels), rate)

@@ -182,12 +182,20 @@ internal fun Setup(vm: GameViewModel) {
     Section("Regeln", Modifier.enter(4)) {
         Text("Countdown zum Raten", style = MaterialTheme.typography.titleSmall)
         Choices(listOf("Aus" to 0, "15 s" to 15, "30 s" to 30, "45 s" to 45, "60 s" to 60), vm.countdown) { vm.countdown = it }
+        Text("Songs (Hits = bekanntere Hälfte jeder Playlist)", style = MaterialTheme.typography.titleSmall)
+        Choices(listOf("Alle" to false, "Nur Hits" to true), vm.hitsOnly) { vm.hitsOnly = it }
         Text("Hörprobe (kurz = zufällige Stelle im Song)", style = MaterialTheme.typography.titleSmall)
         Choices(listOf("Ganz" to 0, "10 s" to 10, "5 s" to 5), vm.clip) { vm.clip = it }
         // Die Hoerproben sind meist der Refrain, in dem der Titel gesungen wird. Als Chips, weil die Namen lang sind.
         Text("Effekt (Titel schwerer zu hören, beim Auflösen im Original)", style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(Effect.NONE to "Keiner", Effect.NO_VOCALS to "Ohne Gesang", Effect.REVERSE to "Rückwärts", Effect.MUFFLED to "Durch die Wand")
+            listOf(
+                Effect.NONE to "Keiner",
+                Effect.NO_VOCALS to "Ohne Gesang",
+                Effect.REVERSE to "Rückwärts",
+                Effect.MUFFLED to "Durch die Wand",
+                Effect.CHIPMUNK to "Mickey Maus",
+            )
                 .forEach { (effect, label) -> ToggleChip(label, vm.effect == effect, Brand.Coral) { vm.effect = effect } }
         }
         if (!vm.hitster) {

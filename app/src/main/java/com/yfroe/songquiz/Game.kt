@@ -160,7 +160,12 @@ data class Game(
     }
 
     // Ziel erst am Rundenende pruefen, damit alle gleich oft dran waren. Beim Buzzer gibt es keine Runden.
-    fun over(target: Int, buzzer: Boolean) = target > 0 && (buzzer || turn == starter) && scores.any { it >= target }
+    // Gleichstand an der Spitze: Stechen, es geht weiter, bis einer vorne liegt.
+    fun over(target: Int, buzzer: Boolean) = reached(target) && (buzzer || turn == starter) && !tied
+
+    fun reached(target: Int) = target > 0 && scores.any { it >= target }
+
+    val tied get() = scores.count { it == scores.maxOrNull() } > 1
 
     // Der naechste Song ist der 5., 10., 15. ... gewertete.
     val bonus get() = (history.size + 1) % 5 == 0
