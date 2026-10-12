@@ -28,6 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URL
@@ -141,6 +142,58 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         countdown = settings.getInt("countdown", countdown)
         hitster = settings.getBoolean("hitster", hitster)
         sounds = settings.getBoolean("sounds", sounds)
+        // Laufendes Spiel fortsetzen (z.B. nachdem Android die App im Hintergrund beendet hat).
+        // Der Spieler am Zug bekommt einen neuen Song, weil der alte Preview-Link abgelaufen ist.
+        if (resumeGame()) {
+            screen = Screen.TURN
+            launchJob { loadSong() }
+        }
+    }
+
+    // Spielstand nach jedem Zug sichern; Einstellungen und Namen speichert schon saveSettings().
+    private fun saveGame() {
+        val game = JSONObject()
+            .put("scores", JSONArray(scores.toList()))
+            .put("turn", turn)
+            .put("pos", pos)
+            .put("deck", JSONArray(deck))
+            .put(
+                "timelines",
+                JSONArray(timelines.map { cards ->
+                    JSONArray(cards.map { JSONObject().put("year", it.year).put("title", it.title).put("artist", it.artist) })
+                }),
+            )
+        settings.edit().putString("game", game.toString()).apply()
+    }
+
+    private fun clearGame() = settings.edit().remove("game").apply()
+
+    private fun resumeGame(): Boolean {
+        val json = settings.getString("game", null) ?: return false
+        return try {
+            val game = JSONObject(json)
+            val savedScores = game.getJSONArray("scores")
+            if (savedScores.length() != names.size) return false
+            val savedDeck = game.getJSONArray("deck")
+            val savedTimelines = game.getJSONArray("timelines")
+            deck = MutableList(savedDeck.length()) { savedDeck.getLong(it) }
+            pos = game.getInt("pos")
+            scores.clear()
+            timelines.clear()
+            for (i in 0 until savedScores.length()) {
+                scores += savedScores.getInt(i)
+                val cards = savedTimelines.getJSONArray(i)
+                timelines += List(cards.length()) {
+                    val c = cards.getJSONObject(it)
+                    Card(c.getInt("year"), c.getString("title"), c.getString("artist"))
+                }
+            }
+            turn = game.getInt("turn")
+            deck.isNotEmpty()
+        } catch (e: JSONException) {
+            clearGame()
+            false
+        }
     }
 
     private fun saveSettings() {
@@ -191,6 +244,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 timelines.clear()
                 repeat(names.size) { timelines += emptyList<Card>() }
                 turn = 0
+                saveGame()
                 screen = Screen.TURN
                 loadSong()
             } finally {
@@ -315,6 +369,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         turn = (turn + 1) % scores.size
         // Ziel erst am Rundenende pruefen, damit alle gleich oft dran waren.
         if (target > 0 && turn == 0 && scores.any { it >= target }) return end()
+        saveGame()
         screen = Screen.TURN
         launchJob { loadSong() }
     }
@@ -323,6 +378,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         job?.cancel()
         timer?.cancel()
         stopMusic()
+        clearGame()
         sound(Sfx.Sound.WIN)
         screen = Screen.END
     }
