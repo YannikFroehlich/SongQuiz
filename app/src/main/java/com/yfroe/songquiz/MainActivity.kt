@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -233,6 +234,7 @@ private fun Reveal(vm: GameViewModel) {
     var artistOk by remember(song) { mutableStateOf(false) }
     var titleOk by remember(song) { mutableStateOf(false) }
     var yearOk by remember(song) { mutableStateOf(false) }
+    var yearExact by remember(song) { mutableStateOf(false) }
 
     vm.cover?.let {
         Image(it, contentDescription = "Album-Cover", modifier = Modifier.size(220.dp).clip(RoundedCornerShape(12.dp)))
@@ -296,12 +298,22 @@ private fun Reveal(vm: GameViewModel) {
         }
     } else {
         Text("Was hat ${vm.name(vm.turn)} erraten?", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = artistOk, onClick = { artistOk = !artistOk }, label = { Text("Künstler") })
             FilterChip(selected = titleOk, onClick = { titleOk = !titleOk }, label = { Text("Titel") })
-            FilterChip(selected = yearOk, onClick = { yearOk = !yearOk }, label = { Text("Jahr ±1") })
+            FilterChip(
+                selected = yearOk,
+                onClick = { yearOk = !yearOk; if (!yearOk) yearExact = false },
+                label = { Text("Jahr ±1") },
+            )
+            // Bonus: exaktes Jahr zaehlt zusaetzlich zu "Jahr ±1", also max. 4 Punkte pro Song.
+            FilterChip(
+                selected = yearExact,
+                onClick = { yearExact = !yearExact; if (yearExact) yearOk = true },
+                label = { Text("Jahr exakt +1") },
+            )
         }
-        val points = listOf(artistOk, titleOk, yearOk).count { it }
+        val points = listOf(artistOk, titleOk, yearOk, yearExact).count { it }
         Button(onClick = { vm.score(points) }, modifier = Modifier.fillMaxWidth().height(64.dp)) {
             Text("Weiter (+$points)", style = MaterialTheme.typography.titleLarge)
         }
