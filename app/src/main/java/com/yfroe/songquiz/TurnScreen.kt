@@ -31,11 +31,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -279,6 +282,59 @@ internal fun Turn(vm: GameViewModel) {
         }
     }
     Scoreboard(vm, Modifier.enter(6))
+    // Nur beim Raten: Geht der Antwortende, kommt sowieso ein neuer Song. Solange der Dialog offen ist, steht alles.
+    var editPlayers by remember { mutableStateOf(false) }
+    LaunchedEffect(editPlayers) { vm.hold(editPlayers) }
+    SoftButton("Spieler dazu oder raus", { editPlayers = true }, Modifier.fillMaxWidth().enter(6))
+    if (editPlayers) PlayersDialog(vm) { editPlayers = false }
+}
+
+@Composable
+private fun PlayersDialog(vm: GameViewModel, onClose: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    // "Raus" braucht einen zweiten Tipp, Punkte und Karten sind danach weg.
+    var removing by remember { mutableStateOf<Int?>(null) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Spieler") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                vm.names.indices.forEach { i ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Avatar(initial(vm, i), playerColor(i), 32.dp)
+                        Text(vm.name(i), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (vm.names.size > 1) {
+                            TextButton({
+                                if (removing == i) {
+                                    removing = null
+                                    vm.removePlayer(i)
+                                } else {
+                                    removing = i
+                                }
+                            }) { Text(if (removing == i) "Sicher?" else "Raus", color = if (removing == i) Brand.Wrong else Brand.Muted) }
+                        }
+                    }
+                }
+                if (vm.names.size < 8) {
+                    val add = {
+                        vm.addPlayer(name)
+                        name = ""
+                    }
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        placeholder = { Text("Neuer Spieler") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(18.dp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { add() }),
+                        trailingIcon = { TextButton(add) { Text("Dazu") } },
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClose) { Text("Fertig") } },
+    )
 }
 
 @Composable

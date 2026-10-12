@@ -75,6 +75,8 @@ data class Game(
     val turn: Int = 0,
     // Wer angefangen hat: Kommt er wieder dran, ist eine Runde um.
     val starter: Int = 0,
+    // Pro gewertetem Song (wie history): wer geantwortet hat (-1 = keiner) und seine Punkte. Fuer die Highlights.
+    val answers: List<Pair<Int, Int>> = emptyList(),
 ) {
     // Song gewertet: answering bekommt points, owner die Karte in die Zeitleiste und dafuer 1 Punkt.
     // Danach ist der Naechste dran, ausser beim Buzzer (dort bestimmt das Druecken, wer antwortet).
@@ -90,8 +92,51 @@ data class Game(
             scores = s,
             timelines = t,
             history = if (card != null) history + card else history,
+            answers = if (card != null) answers + ((answering ?: -1) to if (answering != null) points else 0) else answers,
             turn = if (buzzer) turn else (turn + 1) % scores.size,
         )
+    }
+
+    // Neuer Spieler mitten im Spiel: hinten dran, mit seinen Startkarten (Hitster) als Punkten.
+    fun withPlayer(start: List<Card>, startTokens: Int) =
+        copy(scores = scores + start.size, timelines = timelines + listOf(start), tokens = tokens + startTokens)
+
+    // Spieler i geht, mit Punkten und Karten. Wer nach ihm kam, rueckt eine Nummer vor;
+    // war er dran oder hat angefangen, uebernimmt der Naechste.
+    fun without(i: Int): Game {
+        fun shift(p: Int) = if (p > i) p - 1 else p
+        val left = scores.size - 1
+        return copy(
+            scores = scores.filterIndexed { k, _ -> k != i },
+            timelines = timelines.filterIndexed { k, _ -> k != i },
+            tokens = tokens.filterIndexed { k, _ -> k != i },
+            answers = answers.map { (p, points) -> (if (p == i) -1 else shift(p)) to points },
+            turn = shift(turn) % left,
+            starter = shift(starter) % left,
+        )
+    }
+
+    // Highlights fuers Ende als (Ueberschrift, Text). Punkte gibt es nur ausserhalb des Hitster
+    // und nur, wenn sie zu jedem Song bekannt sind (Spielstaende von vor den Highlights haben keine).
+    fun highlights(name: (Int) -> String): List<Pair<String, String>> {
+        val out = mutableListOf<Pair<String, String>>()
+        fun song(c: Card) = "${c.title} – ${c.artist}"
+        val dated = history.filter { it.year > 0 }
+        if (dated.size >= 2) {
+            val oldest = dated.minBy { it.year }
+            val newest = dated.maxBy { it.year }
+            out += "Ältester Song" to "${oldest.year} · ${song(oldest)}"
+            out += "Neuester Song" to "${newest.year} · ${song(newest)}"
+        }
+        if (answers.size == history.size) {
+            val best = answers.withIndex().filter { it.value.first >= 0 }.maxByOrNull { it.value.second }
+            if (best != null && best.value.second > 0) {
+                out += "Bester Song" to "${name(best.value.first)} +${best.value.second} · ${song(history[best.index])}"
+                val none = answers.count { it.second == 0 }
+                if (none > 0) out += "Ohne Punkte" to "$none von ${history.size} Songs"
+            }
+        }
+        return out
     }
 
     // Hitster: richtig gelegt = Karte in die eigene Zeitleiste. Wer vor dem Aufloesen klauen wollte
@@ -172,6 +217,7 @@ fun gameJson(game: Game, deck: List<Long>, pos: Int): JSONObject = JSONObject()
     .put("timelines", JSONArray(game.timelines.map(::cardsJson)))
     .put("history", cardsJson(game.history))
     .put("tokens", JSONArray(game.tokens))
+    .put("answers", JSONArray(game.answers.map { JSONArray(listOf(it.first, it.second)) }))
 
 fun gameOf(json: JSONObject): Triple<Game, List<Long>, Int> {
     val scores = json.getJSONArray("scores")
@@ -186,6 +232,8 @@ fun gameOf(json: JSONObject): Triple<Game, List<Long>, Int> {
         history = json.optJSONArray("history")?.let(::cardsOf) ?: emptyList(),
         turn = json.getInt("turn"),
         starter = json.optInt("starter"), // aeltere Spielstaende: Spieler 1
+        answers = json.optJSONArray("answers")?.let { a -> List(a.length()) { a.getJSONArray(it).let { p -> p.getInt(0) to p.getInt(1) } } }
+            ?: emptyList(),
     )
     return Triple(game, List(deck.length()) { deck.getLong(it) }, json.getInt("pos"))
 }

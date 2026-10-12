@@ -36,8 +36,11 @@ import kotlinx.coroutines.delay
 private fun resultText(vm: GameViewModel): String {
     val ranking = vm.scores.indices.sortedByDescending { vm.scores[it] }
         .mapIndexed { k, i -> "${k + 1}. ${vm.name(i)}: ${vm.scores[i]} ${unit(vm, vm.scores[i])}" }
+    val highlights = vm.game.highlights(vm::name).map { (label, text) -> "$label: $text" }
     val songs = vm.history.map { (if (it.year > 0) "${it.year}  " else "") + "${it.title} – ${it.artist}" }
-    return (listOf("🏆 Song-Quiz") + ranking + if (songs.isEmpty()) emptyList() else listOf("", "Gespielte Songs:") + songs)
+    return (listOf("🏆 Song-Quiz") + ranking +
+        (if (highlights.isEmpty()) emptyList() else listOf("") + highlights) +
+        if (songs.isEmpty()) emptyList() else listOf("", "Gespielte Songs:") + songs)
         .joinToString("\n")
 }
 
@@ -87,6 +90,17 @@ internal fun End(vm: GameViewModel) {
     }, Modifier.fillMaxWidth().enter(8))
     // Letzter Zug hat das Spiel beendet, war aber falsch abgehakt.
     vm.undo?.let { TextButton(onClick = it) { Text("↶ Rückgängig") } }
+    val highlights = vm.game.highlights(vm::name)
+    if (highlights.isNotEmpty()) {
+        Section("Highlights", Modifier.enter(9)) {
+            highlights.forEach { (label, text) ->
+                Column {
+                    Text(label, style = MaterialTheme.typography.bodySmall, color = Brand.Muted)
+                    Text(text, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
     val uri = LocalUriHandler.current
     val open = { card: Card -> uri.openUri("https://www.deezer.com/track/${card.id}") }
     // Hitster: jede fertige Zeitleiste, darunter nur noch die Songs, die keiner bekommen hat.

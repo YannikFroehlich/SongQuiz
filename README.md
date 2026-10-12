@@ -22,10 +22,11 @@ Wand** (stark gedämpft, Text kaum zu verstehen). Beim Auflösen läuft der Song
 
 Außerdem: 3-2-1 vor jedem Song, Countdown, kurze Hörprobe an zufälliger Stelle (10 s oder 5 s),
 Bonusrunde (jeder 5. Song zählt doppelt, nicht im Hitster), Playlists suchen oder per Deezer-Link
-hinzufügen und mehrere mischen, letzten Zug rückgängig machen, Spiel jederzeit mit ✕ oder der Zurück-Taste beenden,
-Songliste und Ergebnis zum Teilen am Ende, Statistik über alle Spiele (Siege und wer welches Jahrzehnt am
-besten kennt). Im Querformat stehen die Inhalte in zwei Spalten. Ein laufendes Spiel wird gespeichert und
-beim nächsten Start fortgesetzt.
+hinzufügen und mehrere mischen, letzten Zug rückgängig machen, Spieler mitten im Spiel dazunehmen oder
+rausnehmen, Spiel jederzeit mit ✕ oder der Zurück-Taste beenden, Highlights (ältester und neuester Song,
+bester Song, Songs ohne Punkte), Songliste und Ergebnis zum Teilen am Ende, Statistik über alle Spiele
+(Siege und wer welches Jahrzehnt am besten kennt). Im Querformat stehen die Inhalte in zwei Spalten. Ein
+laufendes Spiel wird gespeichert und beim nächsten Start fortgesetzt.
 
 Alles kostenlos: Deezer-API ohne Key, MusicBrainz ohne Key, Gemini über den Gratis-Tarif von Firebase AI Logic.
 
@@ -39,8 +40,13 @@ gradlew assembleDebug
 
 Die APK liegt danach unter `app/build/outputs/apk/debug/app-debug.apk`.
 
-Ohne Android Studio: GitHub baut bei jedem Push auf `main` eine APK. Auf GitHub unter **Actions** den
-letzten Lauf öffnen und unten bei "Artifacts" `SongQuiz-debug` herunterladen.
+Ohne Android Studio: GitHub baut bei jedem Push auf `main` eine APK und legt sie als Release "latest" ab.
+Auf dem Handy im Browser öffnen und installieren:
+
+https://github.com/YannikFroehlich/SongQuiz/releases/latest/download/SongQuiz.apk
+
+Solange das Repository privat ist, klappt der Link nur mit GitHub-Login und Zugriff aufs Repository.
+Dieselbe APK liegt außerdem unter **Actions** beim letzten Lauf unter "Artifacts" (als ZIP).
 
 Damit diese APK sich über eine lokal gebaute installieren lässt (gleiche Signatur, Einstellungen bleiben),
 einmal den lokalen Debug-Schlüssel als Secret hinterlegen (PowerShell, mit installierter `gh`-CLI):

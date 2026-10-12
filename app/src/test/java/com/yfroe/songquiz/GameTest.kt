@@ -97,7 +97,15 @@ class GameTest {
 
     @Test
     fun savedGameRoundTrip() {
-        val g = Game(listOf(2, 1), timelines = listOf(listOf(card(1970), song), listOf(card(1990))), tokens = listOf(3, 0), history = listOf(song), turn = 1, starter = 1)
+        val g = Game(
+            listOf(2, 1),
+            timelines = listOf(listOf(card(1970), song), listOf(card(1990))),
+            tokens = listOf(3, 0),
+            history = listOf(song),
+            turn = 1,
+            starter = 1,
+            answers = listOf(-1 to 0),
+        )
         assertEquals(Triple(g, listOf(5L, 6L, 7L), 2), gameOf(gameJson(g, listOf(5L, 6L, 7L), 2)))
     }
 
@@ -136,6 +144,47 @@ class GameTest {
     fun everyFifthSongIsBonus() {
         val played = (1..9).map { card(1980 + it) }
         assertEquals(listOf(4, 9), (0..9).filter { Game(listOf(0), history = played.take(it)).bonus })
+    }
+
+    @Test
+    fun highlightsFromScoredSongs() {
+        val g = Game(listOf(0, 0))
+            .scored(card(1990), answering = 0, points = 2)
+            .scored(song, answering = 1, points = 4) // 1985
+            .scored(card(2001), answering = 0, points = 0)
+            .scored(card(1977), answering = null, points = 0, buzzer = true)
+        assertEquals(
+            listOf(
+                "Ältester Song" to "1977 · Song 1977 – Artist",
+                "Neuester Song" to "2001 · Song 2001 – Artist",
+                "Bester Song" to "P1 +4 · Take On Me – a-ha",
+                "Ohne Punkte" to "2 von 4 Songs",
+            ),
+            g.highlights { "P$it" },
+        )
+        // Hitster (keiner antwortet mit Punkten) und alte Spielstaende ohne answers: nur die Jahre
+        assertEquals(2, g.copy(answers = emptyList()).highlights { "P$it" }.size)
+        assertEquals(emptyList<Pair<String, String>>(), Game(listOf(0)).highlights { "P$it" })
+    }
+
+    @Test
+    fun playersJoinAndLeave() {
+        val g = Game(listOf(5, 3, 7), tokens = listOf(1, 2, 3), turn = 1, starter = 2, answers = listOf(1 to 3, 2 to 1))
+        val joined = g.withPlayer(listOf(card(1980)), startTokens = 2)
+        assertEquals(listOf(5, 3, 7, 1), joined.scores)
+        assertEquals(listOf(card(1980)), joined.timelines[3])
+        assertEquals(listOf(1, 2, 3, 2), joined.tokens)
+        // Spieler 0 geht: alle ruecken vor, der am Zug bleibt am Zug
+        val left = g.without(0)
+        assertEquals(listOf(3, 7), left.scores)
+        assertEquals(listOf(2, 3), left.tokens)
+        assertEquals(0, left.turn)
+        assertEquals(1, left.starter)
+        assertEquals(listOf(0 to 3, 1 to 1), left.answers)
+        // Der am Zug geht: der Naechste ist dran; der Letzte geht: wieder von vorn
+        assertEquals(1, g.without(1).turn)
+        assertEquals(listOf(1 to 3, -1 to 1), g.without(2).answers)
+        assertEquals(0, g.without(2).starter)
     }
 
     @Test

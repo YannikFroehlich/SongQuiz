@@ -577,6 +577,48 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         screen = Screen.SETUP
     }
 
+    // Spieler kommt mitten im Spiel dazu, hinten in der Reihenfolge. Hitster: mit Startkarte und 2 Tokens.
+    // Eigener Job, damit der laufende Song weitergeht.
+    fun addPlayer(name: String) {
+        if (names.size >= 8) return
+        viewModelScope.launch {
+            try {
+                val start = if (hitster) listOf(startCard()) else emptyList()
+                names += name.trim()
+                game = game.withPlayer(start, if (hitster) 2 else 0)
+                playersChanged()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                errorText = "Fehler: ${e.message}"
+            }
+        }
+    }
+
+    // Spieler geht. Antwortet er gerade, gibt es einen neuen Song fuer den Naechsten.
+    fun removePlayer(i: Int) {
+        if (names.size <= 1) return
+        val answeringNow = i == answering
+        names.removeAt(i)
+        game = game.without(i)
+        fun shift(p: Int) = if (p > i) p - 1 else p
+        val oldChallenges = challenges.toMap()
+        challenges.clear()
+        oldChallenges.forEach { (p, at) -> if (p != i) challenges[shift(p)] = at }
+        val oldOut = out.filter { it != i }.map(::shift)
+        out.clear()
+        out += oldOut
+        playersChanged()
+        if (answeringNow) skip()
+    }
+
+    // Rueckgaengig kennt noch die alte Spielerzahl.
+    private fun playersChanged() {
+        undo = null
+        saveSettings()
+        saveGame()
+    }
+
     fun showStats() {
         screen = Screen.STATS
     }
