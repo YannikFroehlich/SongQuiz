@@ -33,14 +33,21 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.URL
 import java.net.URLEncoder
+import kotlin.random.Random
 
 // Redaktionelle Deezer-Playlists: von Deezer selbst gepflegt, verschwinden nicht so schnell wie User-Playlists.
 val PLAYLISTS = listOf(
     "Alles gemischt" to listOf(867825522L, 878989033L, 248297032L, 715215865L),
+    "60er" to listOf(620264073L),
+    "70er" to listOf(1470022445L),
     "80er" to listOf(867825522L),
     "90er" to listOf(878989033L),
     "2000er" to listOf(248297032L),
     "2010er" to listOf(715215865L),
+    // "Deutschland, deine Hits" 80er bis 10er
+    "Deutsch" to listOf(10457025082L, 10453961322L, 10396822102L, 10396828062L),
+    "Rock" to listOf(1306931615L),
+    "Schlager" to listOf(8699026122L),
 )
 
 // "Bohemian Rhapsody - Remastered 2011" -> "Bohemian Rhapsody"; normale Klammern wie "(Da Ba Dee)" bleiben.
@@ -82,6 +89,8 @@ private fun cardsOf(json: JSONArray) = List(json.length()) {
     Card(c.getInt("year"), c.getString("title"), c.getString("artist"), c.optLong("id"))
 }
 
+class FoundPlaylist(val id: Long, val title: String, val tracks: Int, val owner: String)
+
 enum class Screen { SETUP, TURN, REVEAL, END }
 
 class GameViewModel(app: Application) : AndroidViewModel(app) {
@@ -94,6 +103,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var target by mutableStateOf(10) // 0 = ohne Punkteziel
     var countdown by mutableStateOf(30) // Sekunden zum Raten, 0 = aus
     var sounds by mutableStateOf(true)
+    var clip by mutableStateOf(0) // Sekunden Hoerprobe ab zufaelliger Stelle, 0 = ganze Hoerprobe ab Anfang
+    // Treffer der Playlist-Suche
+    val found = mutableStateListOf<FoundPlaylist>()
     var remaining by mutableStateOf(0)
         private set
     // Laeuft die Hoerprobe gerade hoerbar? Steuert die drehende Schallplatte und den Equalizer.
@@ -131,8 +143,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private var ready = false
     private var background = false
     private var resumeLater = false
+    private var clipStart = 0
     private var job: Job? = null
     private var timer: Job? = null
+    private var clipWatch: Job? = null
     // "_mb": neuer Cache, damit alte reine Gemini-Jahre nicht ueber MusicBrainz gewinnen.
     private val years = app.getSharedPreferences("years_mb", Context.MODE_PRIVATE)
     private val settings = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -157,6 +171,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         countdown = settings.getInt("countdown", countdown)
         hitster = settings.getBoolean("hitster", hitster)
         sounds = settings.getBoolean("sounds", sounds)
+        clip = settings.getInt("clip", clip)
         // Laufendes Spiel fortsetzen (z.B. nachdem Android die App im Hintergrund beendet hat).
         // Der Spieler am Zug bekommt einen neuen Song, weil der alte Preview-Link abgelaufen ist.
         if (resumeGame()) {
@@ -213,6 +228,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             .putInt("countdown", countdown)
             .putBoolean("hitster", hitster)
             .putBoolean("sounds", sounds)
+            .putInt("clip", clip)
             .apply()
     }
 
@@ -265,7 +281,37 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun addPlaylist(link: String) {
+    // Links (auch Kurzlinks) kommen direkt dazu, alles andere ist ein Suchbegriff fuer Deezer.
+    fun findPlaylist(text: String) {
+        if ("://" in text || "playlist/" in text) return addPlaylist(text)
+        busy = true
+        launchJob {
+            try {
+                val url = "https://api.deezer.com/search/playlist?limit=15&q=" + URLEncoder.encode(text.trim(), "UTF-8")
+                val data = getJson(url).getJSONArray("data")
+                found.clear()
+                found += (0 until data.length()).map { data.getJSONObject(it) }.map {
+                    FoundPlaylist(it.getLong("id"), it.getString("title"), it.optInt("nb_tracks"), it.optJSONObject("user")?.optString("name").orEmpty())
+                }
+                if (found.isEmpty()) throw IOException("Keine Playlist gefunden")
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun addFound(p: FoundPlaylist) {
+        found.clear()
+        add(p.title, p.id)
+    }
+
+    private fun add(title: String, id: Long) {
+        playlists += title to listOf(id)
+        playlist = playlists.lastIndex
+        saveCustomPlaylists()
+    }
+
+    private fun addPlaylist(link: String) {
         busy = true
         launchJob {
             try {
@@ -282,9 +328,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (e: IOException) {
                     throw IOException("Playlist nicht gefunden oder privat")
                 }
-                playlists += title to listOf(id)
-                playlist = playlists.lastIndex
-                saveCustomPlaylists()
+                add(title, id)
             } finally {
                 busy = false
             }
@@ -342,7 +386,24 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun replay() {
-        if (ready) player?.run { seekTo(0); start(); playing = true }
+        if (ready) player?.run { seekTo(clipStart); start(); playing = true; watchClip() }
+    }
+
+    // Haelt die kurze Hoerprobe nach clip Sekunden an. Zaehlt nur, solange wirklich Musik laeuft,
+    // damit eine Pause im Hintergrund nicht mitzaehlt.
+    private fun watchClip() {
+        clipWatch?.cancel()
+        val p = player ?: return
+        if (clip == 0) return
+        clipWatch = viewModelScope.launch {
+            var left = clip * 1000
+            while (left > 0) {
+                delay(100)
+                if (p.isPlaying) left -= 100
+            }
+            p.pause()
+            playing = false
+        }
     }
 
     // Musik pausieren, solange die App im Hintergrund ist, und danach weiterspielen.
@@ -371,15 +432,20 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             return year?.let { fitsSlot(cards.map(Card::year), slot ?: 0, it) }
         }
 
-    fun placeCard() = score(if (placedRight == true) 1 else 0)
+    // Hitster: richtig gelegt = Karte in die eigene Zeitleiste. Sonst darf sie ein anderer klauen,
+    // der vor dem Aufloesen laut den richtigen Platz angesagt hat.
+    fun placeCard(thief: Int?) = score(0, owner = if (placedRight == true) turn else thief)
 
-    fun score(points: Int) {
+    // owner bekommt den Song als Karte in die Zeitleiste und dafuer 1 Punkt (nur Hitster).
+    fun score(points: Int, owner: Int? = null) {
         val back = snapshot()
         song?.let { s ->
             val card = Card(year ?: 0, s.title, s.artist, s.id)
             history += card
-            // Hitster: richtig gelegt = Karte kommt in die Zeitleiste.
-            if (hitster && points > 0) timelines[turn] = (timelines[turn] + card).sortedBy { it.year }
+            if (owner != null) {
+                timelines[owner] = (timelines[owner] + card).sortedBy { it.year }
+                scores[owner]++
+            }
         }
         scores[turn] += points
         turn = (turn + 1) % scores.size
@@ -585,8 +651,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             )
             setDataSource(url)
             setOnPreparedListener {
+                // Kurze Hoerprobe an zufaelliger Stelle, damit es nicht immer das Intro ist.
+                clipStart = if (clip > 0) Random.nextInt((it.duration - clip * 1000).coerceAtLeast(1)) else 0
+                it.seekTo(clipStart)
                 ready = true
                 if (background) resumeLater = true else { it.start(); playing = true }
+                watchClip()
             }
             setOnCompletionListener { playing = false }
             setOnErrorListener { _, _, _ ->
@@ -598,6 +668,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun stopMusic() {
+        clipWatch?.cancel()
         player?.release()
         player = null
         ready = false

@@ -45,6 +45,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -75,9 +76,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -232,25 +235,57 @@ private fun Setup(vm: GameViewModel) {
                 )
             }
         }
-        // Feld leert sich, sobald die Playlist dazukam; bei einem Fehler bleibt der Link zum Korrigieren stehen.
-        var link by remember(vm.playlists.size) { mutableStateOf("") }
+        // Feld leert sich, sobald die Playlist dazukam; bei einem Fehler bleibt der Text zum Korrigieren stehen.
+        var query by remember(vm.playlists.size) { mutableStateOf("") }
+        val keyboard = LocalSoftwareKeyboardController.current
+        val search = {
+            keyboard?.hide()
+            vm.findPlaylist(query)
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
-                value = link,
-                onValueChange = { link = it },
+                value = query,
+                onValueChange = { query = it },
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("Eigene Deezer-Playlist (Link)") },
+                placeholder = { Text("Playlist suchen oder Deezer-Link") },
                 singleLine = true,
                 shape = RoundedCornerShape(18.dp),
                 colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Brand.Line),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { if (query.isNotBlank() && !vm.busy) search() }),
             )
-            RoundButton("+", { vm.addPlaylist(link) }, enabled = link.isNotBlank() && !vm.busy, size = 56.dp)
+            RoundButton("🔍", search, enabled = query.isNotBlank() && !vm.busy, size = 56.dp)
+        }
+        vm.found.forEach { p ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable { vm.addFound(p) }
+                    .background(Brand.PanelHigh)
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(p.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "${p.tracks} Songs · ${p.owner}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Brand.Muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text("+", color = Brand.Coral, style = MaterialTheme.typography.titleLarge)
+            }
         }
     }
 
     Section("Regeln", Modifier.enter(4)) {
         Text("Countdown zum Raten", style = MaterialTheme.typography.titleSmall)
         Choices(listOf("Aus" to 0, "15 s" to 15, "30 s" to 30, "45 s" to 45, "60 s" to 60), vm.countdown) { vm.countdown = it }
+        Text("Hörprobe (kurz = zufällige Stelle im Song)", style = MaterialTheme.typography.titleSmall)
+        Choices(listOf("Ganz" to 0, "10 s" to 10, "5 s" to 5), vm.clip) { vm.clip = it }
         Text(if (vm.hitster) "Karten zum Sieg" else "Punkte zum Sieg", style = MaterialTheme.typography.titleSmall)
         Choices(listOf("5" to 5, "10" to 10, "15" to 15, "20" to 20, "Endlos" to 0), vm.target) { vm.target = it }
         Text("Soundeffekte", style = MaterialTheme.typography.titleSmall)
@@ -683,7 +718,28 @@ private fun HitsterResult(vm: GameViewModel) {
             false -> ResultBadge("✗", "Falsch!", "Die Karte ist weg.", Brand.Wrong, shake = true)
         }
     }
-    BigButton("Weiter", vm::placeCard, enabled = right != null)
+    var thief by remember(vm.song) { mutableStateOf<Int?>(null) }
+    if (right == false && vm.scores.size > 1) {
+        Text(
+            "Wer vorher laut den richtigen Platz angesagt hat, klaut die Karte:",
+            style = MaterialTheme.typography.titleSmall,
+            textAlign = TextAlign.Center,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            vm.scores.indices.filter { it != vm.turn }.forEach { i ->
+                ToggleChip(vm.name(i), thief == i, playerColor(i)) { thief = if (thief == i) null else i }
+            }
+        }
+    }
+    val stolenBy = thief.takeIf { right == false }
+    BigButton(
+        if (stolenBy != null) "Karte an ${vm.name(stolenBy)}" else "Weiter",
+        { vm.placeCard(stolenBy) },
+        enabled = right != null,
+    )
 }
 
 @Composable
