@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
@@ -82,6 +85,16 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onStart() {
+        super.onStart()
+        vm.setBackground(false)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        vm.setBackground(true)
+    }
 }
 
 @Composable
@@ -103,7 +116,7 @@ private fun Setup(vm: GameViewModel) {
         )
     }
     Text("Playlist", style = MaterialTheme.typography.titleMedium)
-    PLAYLISTS.forEachIndexed { i, (label, _) ->
+    vm.playlists.forEachIndexed { i, (label, _) ->
         Row(
             Modifier
                 .fillMaxWidth()
@@ -111,8 +124,21 @@ private fun Setup(vm: GameViewModel) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             RadioButton(selected = vm.playlist == i, onClick = null)
-            Text(label, Modifier.padding(start = 8.dp))
+            Text(label, Modifier.weight(1f).padding(start = 8.dp))
+            if (i >= PLAYLISTS.size) TextButton(onClick = { vm.removePlaylist(i) }) { Text("✕") }
         }
+    }
+    // Feld leert sich, sobald die Playlist dazukam; bei einem Fehler bleibt der Link zum Korrigieren stehen.
+    var link by remember(vm.playlists.size) { mutableStateOf("") }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = link,
+            onValueChange = { link = it },
+            modifier = Modifier.weight(1f),
+            label = { Text("Eigene Deezer-Playlist (Link)") },
+            singleLine = true,
+        )
+        OutlinedButton(onClick = { vm.addPlaylist(link) }, enabled = link.isNotBlank() && !vm.busy) { Text("+") }
     }
     Text("Punkteziel", style = MaterialTheme.typography.titleMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -121,7 +147,7 @@ private fun Setup(vm: GameViewModel) {
         }
     }
     Button(onClick = vm::start, modifier = Modifier.fillMaxWidth(), enabled = !vm.busy) {
-        Text(if (vm.busy) "Lade Songs…" else "Spiel starten")
+        Text(if (vm.busy) "Lädt…" else "Spiel starten")
     }
 }
 
@@ -154,9 +180,34 @@ private fun Reveal(vm: GameViewModel) {
     }
     Text(song.title, style = MaterialTheme.typography.headlineMedium)
     Text(song.artist, style = MaterialTheme.typography.titleLarge)
-    Text(vm.year?.toString() ?: "Jahr wird gesucht…", style = MaterialTheme.typography.displaySmall)
-    if (vm.year != null && !vm.yearChecked) {
-        Text("Jahr laut Deezer – kann vom Original abweichen", style = MaterialTheme.typography.bodySmall)
+    var editing by remember(song) { mutableStateOf(false) }
+    if (editing) {
+        var text by remember { mutableStateOf(vm.year?.toString() ?: "") }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.filter(Char::isDigit).take(4) },
+                modifier = Modifier.weight(1f),
+                label = { Text("Richtiges Jahr") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            )
+            Button(onClick = { parseYear(text)?.let { vm.correctYear(it); editing = false } }, enabled = parseYear(text) != null) {
+                Text("OK")
+            }
+        }
+    } else {
+        Text(
+            vm.year?.toString() ?: "Jahr wird gesucht…",
+            Modifier.clickable { editing = true },
+            style = MaterialTheme.typography.displaySmall,
+        )
+        if (vm.year != null) {
+            Text(
+                if (vm.yearChecked) "Jahr antippen zum Korrigieren" else "Jahr laut Deezer – kann abweichen. Antippen zum Korrigieren",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
     }
     Text("Was hat ${vm.name(vm.turn)} erraten?", style = MaterialTheme.typography.titleMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

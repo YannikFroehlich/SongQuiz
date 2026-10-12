@@ -27,6 +27,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URL
@@ -51,6 +52,10 @@ fun cleanTitle(title: String) = title.replace(VERSION_SUFFIX, "").trim()
 
 fun parseYear(text: String) = Regex("""\b(19|20)\d{2}\b""").find(text)?.value?.toInt()
 
+// "https://www.deezer.com/de/playlist/123?utm=..." oder nur "123" -> 123
+fun playlistIdIn(text: String) =
+    Regex("""playlist/(\d+)""").find(text)?.groupValues?.get(1)?.toLong() ?: text.trim().toLongOrNull()
+
 class Song(val id: Long, val artist: String, val title: String, val preview: String, val deezerYear: Int?)
 
 enum class Screen { SETUP, TURN, REVEAL, END }
@@ -59,6 +64,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var screen by mutableStateOf(Screen.SETUP)
         private set
     val names = mutableStateListOf("", "", "", "")
+    // Erst die festen PLAYLISTS, dahinter die eigenen (gespeichert in "settings").
+    val playlists = mutableStateListOf<Pair<String, List<Long>>>()
     var playlist by mutableStateOf(0)
     var target by mutableStateOf(10) // 0 = ohne Punkteziel
     val scores = mutableStateListOf<Int>()
@@ -70,7 +77,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var year by mutableStateOf<Int?>(null)
         private set
-    // true = Jahr von Gemini (oder aus dem Cache), false = nur Deezer-Datum, das oft ein Remaster/Best-of ist.
+    // true = Jahr von MusicBrainz/Gemini/Korrektur (oder aus dem Cache), false = nur Deezer-Datum, das oft ein Remaster/Best-of ist.
     var yearChecked by mutableStateOf(false)
         private set
     var busy by mutableStateOf(false)
@@ -82,9 +89,21 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private var pos = 0
     private var player: MediaPlayer? = null
     private var ready = false
+    private var background = false
+    private var resumeLater = false
     private var job: Job? = null
     // "_mb": neuer Cache, damit alte reine Gemini-Jahre nicht ueber MusicBrainz gewinnen.
     private val years = app.getSharedPreferences("years_mb", Context.MODE_PRIVATE)
+    private val settings = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    init {
+        playlists += PLAYLISTS
+        val saved = JSONArray(settings.getString("custom_playlists", "[]"))
+        for (i in 0 until saved.length()) {
+            val p = saved.getJSONObject(i)
+            playlists += p.getString("title") to listOf(p.getLong("id"))
+        }
+    }
 
     private val gemini by lazy {
         // Ohne google-services.json gibt es keine FirebaseApp - dann bleibt es beim Deezer-Jahr.
@@ -101,8 +120,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         busy = true
         launchJob {
             try {
-                deck = PLAYLISTS[playlist].second.flatMap { id ->
-                    val data = getJson("https://api.deezer.com/playlist/$id/tracks?limit=500").getJSONArray("data")
+                deck = playlists[playlist].second.flatMap { id ->
+                    // ponytail: nur die ersten 2000 Songs einer Playlist, reicht fuer jede Party.
+                    val data = getJson("https://api.deezer.com/playlist/$id/tracks?limit=2000").getJSONArray("data")
                     (0 until data.length()).map { data.getJSONObject(it) }
                         .filter { it.optBoolean("readable") && it.optString("preview").isNotEmpty() }
                         .map { it.getLong("id") }
@@ -120,12 +140,77 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun addPlaylist(link: String) {
+        busy = true
+        launchJob {
+            try {
+                // Kurzlinks aus der Deezer-App (link.deezer.com/s/...) leiten per 302 auf die Playlist weiter.
+                val id = playlistIdIn(link) ?: Regex("""https?://\S+""").find(link)?.value?.let { url ->
+                    withContext(Dispatchers.IO) {
+                        val connection = URL(url).openConnection()
+                        connection.getInputStream().close()
+                        playlistIdIn(connection.url.toString())
+                    }
+                } ?: throw IOException("Kein Deezer-Playlist-Link")
+                val title = try {
+                    getJson("https://api.deezer.com/playlist/$id").getString("title")
+                } catch (e: IOException) {
+                    throw IOException("Playlist nicht gefunden oder privat")
+                }
+                playlists += title to listOf(id)
+                playlist = playlists.lastIndex
+                saveCustomPlaylists()
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun removePlaylist(i: Int) {
+        playlists.removeAt(i)
+        playlist = when {
+            playlist == i -> 0
+            playlist > i -> playlist - 1
+            else -> playlist
+        }
+        saveCustomPlaylists()
+    }
+
+    private fun saveCustomPlaylists() {
+        val custom = JSONArray()
+        playlists.drop(PLAYLISTS.size).forEach { (title, ids) ->
+            custom.put(JSONObject().put("title", title).put("id", ids.first()))
+        }
+        settings.edit().putString("custom_playlists", custom.toString()).apply()
+    }
+
     fun reveal() {
         screen = Screen.REVEAL
     }
 
+    fun correctYear(y: Int) {
+        val s = song ?: return
+        job?.cancel() // sonst ueberschreibt eine noch laufende Jahressuche die Korrektur
+        year = y
+        yearChecked = true
+        years.edit().putInt(s.id.toString(), y).apply()
+    }
+
     fun replay() {
         if (ready) player?.run { seekTo(0); start() }
+    }
+
+    // Musik pausieren, solange die App im Hintergrund ist, und danach weiterspielen.
+    fun setBackground(bg: Boolean) {
+        background = bg
+        val p = player ?: return
+        if (bg && ready && p.isPlaying) {
+            p.pause()
+            resumeLater = true
+        } else if (!bg && resumeLater) {
+            p.start()
+            resumeLater = false
+        }
     }
 
     fun skip() = launchJob { loadSong() }
@@ -263,7 +348,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             setDataSource(url)
             setOnPreparedListener {
                 ready = true
-                it.start()
+                if (background) resumeLater = true else it.start()
             }
             setOnErrorListener { _, _, _ ->
                 errorText = "Song konnte nicht abgespielt werden - nimm einen anderen"
@@ -277,6 +362,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         player?.release()
         player = null
         ready = false
+        resumeLater = false
     }
 
     private suspend fun getJson(url: String) = withContext(Dispatchers.IO) {

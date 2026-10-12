@@ -22,4 +22,13 @@ class HelpersTest {
         assertEquals(2001, parseYear("2001-03-12"))
         assertNull(parseYear("unbekannt"))
     }
+
+    @Test
+    fun playlistIdIn() {
+        assertEquals(867825522L, playlistIdIn("https://www.deezer.com/de/playlist/867825522?utm_source=x"))
+        assertEquals(867825522L, playlistIdIn("Hör dir das an: https://www.deezer.com/playlist/867825522"))
+        assertEquals(867825522L, playlistIdIn(" 867825522 "))
+        assertNull(playlistIdIn("https://link.deezer.com/s/30abc"))
+        assertNull(playlistIdIn("https://www.deezer.com/de/album/12345"))
+    }
 }
