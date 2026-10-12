@@ -56,7 +56,13 @@ fun parseYear(text: String) = Regex("""\b(19|20)\d{2}\b""").find(text)?.value?.t
 fun playlistIdIn(text: String) =
     Regex("""playlist/(\d+)""").find(text)?.groupValues?.get(1)?.toLong() ?: text.trim().toLongOrNull()
 
+// Hitster: Platz 0 = vor der ersten Karte, Platz years.size = nach der letzten. Gleiches Jahr passt auf beide Seiten.
+fun fitsSlot(years: List<Int>, slot: Int, year: Int) =
+    (slot == 0 || years[slot - 1] <= year) && (slot == years.size || year <= years[slot])
+
 class Song(val id: Long, val artist: String, val title: String, val preview: String, val deezerYear: Int?)
+
+class Card(val year: Int, val title: String, val artist: String)
 
 enum class Screen { SETUP, TURN, REVEAL, END }
 
@@ -68,6 +74,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     val playlists = mutableStateListOf<Pair<String, List<Long>>>()
     var playlist by mutableStateOf(0)
     var target by mutableStateOf(10) // 0 = ohne Punkteziel
+    // Hitster-Modus: jeder baut eine Zeitleiste; Punkte = Anzahl Karten.
+    var hitster by mutableStateOf(false)
+    val timelines = mutableStateListOf<List<Card>>()
+    var slot by mutableStateOf<Int?>(null)
     val scores = mutableStateListOf<Int>()
     var turn by mutableStateOf(0)
         private set
@@ -131,6 +141,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 pos = 0
                 scores.clear()
                 repeat(names.size) { scores += 0 }
+                timelines.clear()
+                repeat(names.size) { timelines += emptyList<Card>() }
                 turn = 0
                 screen = Screen.TURN
                 loadSong()
@@ -215,6 +227,18 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun skip() = launchJob { loadSong() }
 
+    // null, solange das Jahr noch gesucht wird. Leere Zeitleiste: erste Karte ist immer richtig.
+    val placedRight: Boolean?
+        get() = year?.let { fitsSlot(timelines[turn].map(Card::year), slot ?: 0, it) }
+
+    fun placeCard() {
+        val s = song ?: return
+        val y = year ?: return
+        val right = placedRight == true
+        if (right) timelines[turn] = (timelines[turn] + Card(y, s.title, s.artist)).sortedBy { it.year }
+        score(if (right) 1 else 0)
+    }
+
     fun score(points: Int) {
         scores[turn] += points
         turn = (turn + 1) % scores.size
@@ -255,6 +279,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         song = null
         cover = null
         year = null
+        slot = null
         if (pos >= deck.size) {
             deck.shuffle()
             pos = 0

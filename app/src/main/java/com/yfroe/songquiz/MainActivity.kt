@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -140,7 +141,12 @@ private fun Setup(vm: GameViewModel) {
         )
         OutlinedButton(onClick = { vm.addPlaylist(link) }, enabled = link.isNotBlank() && !vm.busy) { Text("+") }
     }
-    Text("Punkteziel", style = MaterialTheme.typography.titleMedium)
+    Text("Modus", style = MaterialTheme.typography.titleMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = !vm.hitster, onClick = { vm.hitster = false }, label = { Text("Klassisch") })
+        FilterChip(selected = vm.hitster, onClick = { vm.hitster = true }, label = { Text("Hitster (Zeitleiste)") })
+    }
+    Text(if (vm.hitster) "Karten zum Sieg" else "Punkteziel", style = MaterialTheme.typography.titleMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(5, 10, 15, 20, 0).forEach { t ->
             FilterChip(selected = vm.target == t, onClick = { vm.target = t }, label = { Text(if (t == 0) "Ohne" else "$t") })
@@ -153,10 +159,19 @@ private fun Setup(vm: GameViewModel) {
 
 @Composable
 private fun Turn(vm: GameViewModel) {
+    val cards = if (vm.hitster) vm.timelines[vm.turn] else emptyList()
     Text("${vm.name(vm.turn)} ist dran", style = MaterialTheme.typography.headlineLarge)
     if (vm.song == null && vm.errorText == null) CircularProgressIndicator()
-    else Text("♪ Künstler, Titel und Jahr raten!", style = MaterialTheme.typography.titleMedium)
-    Button(onClick = vm::reveal, modifier = Modifier.fillMaxWidth().height(64.dp), enabled = vm.song != null) {
+    else Text(
+        when {
+            !vm.hitster -> "♪ Künstler, Titel und Jahr raten!"
+            cards.isEmpty() -> "♪ Erste Karte – sie kommt auf jeden Fall in deine Zeitleiste."
+            else -> "♪ Wo gehört der Song in deine Zeitleiste? Platz wählen, dann auflösen."
+        },
+        style = MaterialTheme.typography.titleMedium,
+    )
+    val canReveal = vm.song != null && (cards.isEmpty() || vm.slot != null)
+    Button(onClick = vm::reveal, modifier = Modifier.fillMaxWidth().height(64.dp), enabled = canReveal) {
         Text("Auflösen", style = MaterialTheme.typography.titleLarge)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -165,7 +180,36 @@ private fun Turn(vm: GameViewModel) {
         }
         OutlinedButton(onClick = vm::skip, modifier = Modifier.weight(1f)) { Text("Anderer Song") }
     }
+    if (cards.isNotEmpty()) {
+        Text("Zeitleiste von ${vm.name(vm.turn)}", style = MaterialTheme.typography.titleMedium)
+        for (i in 0..cards.size) {
+            val label = slotLabel(cards, i)
+            if (vm.slot == i) {
+                Button(onClick = { vm.slot = i }, modifier = Modifier.fillMaxWidth()) { Text(label) }
+            } else {
+                OutlinedButton(onClick = { vm.slot = i }, modifier = Modifier.fillMaxWidth()) { Text(label) }
+            }
+            if (i < cards.size) CardRow(cards[i])
+        }
+    }
     Scores(vm)
+}
+
+private fun slotLabel(cards: List<Card>, i: Int) = when (i) {
+    0 -> "vor ${cards.first().year}"
+    cards.size -> "nach ${cards.last().year}"
+    else -> "zwischen ${cards[i - 1].year} und ${cards[i].year}"
+}
+
+@Composable
+private fun CardRow(card: Card) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("${card.year}", Modifier.padding(end = 16.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Column {
+            Text(card.title, style = MaterialTheme.typography.bodyLarge)
+            Text(card.artist, style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }
 
 @Composable
@@ -209,15 +253,38 @@ private fun Reveal(vm: GameViewModel) {
             )
         }
     }
-    Text("Was hat ${vm.name(vm.turn)} erraten?", style = MaterialTheme.typography.titleMedium)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = artistOk, onClick = { artistOk = !artistOk }, label = { Text("Künstler") })
-        FilterChip(selected = titleOk, onClick = { titleOk = !titleOk }, label = { Text("Titel") })
-        FilterChip(selected = yearOk, onClick = { yearOk = !yearOk }, label = { Text("Jahr ±1") })
-    }
-    val points = listOf(artistOk, titleOk, yearOk).count { it }
-    Button(onClick = { vm.score(points) }, modifier = Modifier.fillMaxWidth().height(64.dp)) {
-        Text("Weiter (+$points)", style = MaterialTheme.typography.titleLarge)
+    if (vm.hitster) {
+        val cards = vm.timelines[vm.turn]
+        if (cards.isNotEmpty()) Text("Gelegt: ${slotLabel(cards, vm.slot ?: 0)}", style = MaterialTheme.typography.titleMedium)
+        // Rechnet bei einer Jahr-Korrektur automatisch neu, weil placedRight am Jahr haengt.
+        val right = vm.placedRight
+        Text(
+            when (right) {
+                null -> "Warte auf das Jahr…"
+                true -> "✓ Richtig! Die Karte kommt in die Zeitleiste."
+                false -> "✗ Falsch – die Karte ist weg."
+            },
+            style = MaterialTheme.typography.titleLarge,
+            color = when (right) {
+                true -> MaterialTheme.colorScheme.primary
+                false -> MaterialTheme.colorScheme.error
+                null -> Color.Unspecified
+            },
+        )
+        Button(onClick = vm::placeCard, modifier = Modifier.fillMaxWidth().height(64.dp), enabled = right != null) {
+            Text("Weiter", style = MaterialTheme.typography.titleLarge)
+        }
+    } else {
+        Text("Was hat ${vm.name(vm.turn)} erraten?", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = artistOk, onClick = { artistOk = !artistOk }, label = { Text("Künstler") })
+            FilterChip(selected = titleOk, onClick = { titleOk = !titleOk }, label = { Text("Titel") })
+            FilterChip(selected = yearOk, onClick = { yearOk = !yearOk }, label = { Text("Jahr ±1") })
+        }
+        val points = listOf(artistOk, titleOk, yearOk).count { it }
+        Button(onClick = { vm.score(points) }, modifier = Modifier.fillMaxWidth().height(64.dp)) {
+            Text("Weiter (+$points)", style = MaterialTheme.typography.titleLarge)
+        }
     }
     Scores(vm)
 }
@@ -225,7 +292,7 @@ private fun Reveal(vm: GameViewModel) {
 @Composable
 private fun Scores(vm: GameViewModel) {
     HorizontalDivider()
-    if (vm.target > 0) Text("Ziel: ${vm.target} Punkte", style = MaterialTheme.typography.bodySmall)
+    if (vm.target > 0) Text("Ziel: ${vm.target} ${unit(vm)}", style = MaterialTheme.typography.bodySmall)
     vm.scores.forEachIndexed { i, score ->
         Row(Modifier.fillMaxWidth()) {
             Text(vm.name(i), Modifier.weight(1f), fontWeight = if (i == vm.turn) FontWeight.Bold else null)
@@ -245,7 +312,9 @@ private fun End(vm: GameViewModel) {
         style = MaterialTheme.typography.headlineMedium,
     )
     vm.scores.indices.sortedByDescending { vm.scores[it] }.forEachIndexed { place, i ->
-        Text("${place + 1}. ${vm.name(i)} – ${vm.scores[i]} Punkte", style = MaterialTheme.typography.titleLarge)
+        Text("${place + 1}. ${vm.name(i)} – ${vm.scores[i]} ${unit(vm)}", style = MaterialTheme.typography.titleLarge)
     }
     Button(onClick = vm::newGame, modifier = Modifier.fillMaxWidth()) { Text("Neues Spiel") }
 }
+
+private fun unit(vm: GameViewModel) = if (vm.hitster) "Karten" else "Punkte"

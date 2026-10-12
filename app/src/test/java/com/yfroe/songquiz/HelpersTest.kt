@@ -1,7 +1,9 @@
 package com.yfroe.songquiz
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HelpersTest {
@@ -21,6 +23,20 @@ class HelpersTest {
         assertEquals(1975, parseYear("Der Song erschien 1975."))
         assertEquals(2001, parseYear("2001-03-12"))
         assertNull(parseYear("unbekannt"))
+    }
+
+    @Test
+    fun fitsSlot() {
+        val years = listOf(1985, 1992, 2003)
+        assertTrue(fitsSlot(emptyList(), 0, 1999)) // erste Karte passt immer
+        assertTrue(fitsSlot(years, 0, 1980))
+        assertFalse(fitsSlot(years, 0, 1990))
+        assertTrue(fitsSlot(years, 1, 1990))
+        assertTrue(fitsSlot(years, 1, 1992)) // gleiches Jahr passt auf beide Seiten
+        assertTrue(fitsSlot(years, 2, 1992))
+        assertFalse(fitsSlot(years, 2, 2010))
+        assertTrue(fitsSlot(years, 3, 2010))
+        assertFalse(fitsSlot(years, 3, 2000))
     }
 
     @Test
