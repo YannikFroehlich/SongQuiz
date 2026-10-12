@@ -27,6 +27,9 @@ import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -76,6 +79,16 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     // Hitster-Modus: jeder baut eine Zeitleiste; Punkte = Anzahl Karten.
     val hitster get() = mode == Mode.HITSTER
     val buzzer get() = mode == Mode.BUZZER
+    val choice get() = mode == Mode.CHOICE
+    val duel get() = mode == Mode.DUEL
+    // Multiple Choice: 4 Antworten (Titel, Kuenstler), rightOption ist die richtige, picked die getippte.
+    val options = mutableStateListOf<Pair<String, String>>()
+    var rightOption by mutableStateOf(-1)
+        private set
+    var picked by mutableStateOf<Int?>(null)
+        private set
+    // Jahres-Duell: Spieler -> eingetipptes Jahr
+    val guesses = mutableStateMapOf<Int, String>()
     // Hat beim Buzzer-Modus schon jemand gedrueckt? Dann steht er in turn.
     var buzzed by mutableStateOf(false)
         private set
@@ -100,8 +113,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     // Alle gewerteten Songs dieses Spiels, fuer die Liste am Ende.
     val history get() = game.history
     val turn get() = game.turn
-    // Wer gerade raet: der Spieler am Zug, beim Buzzer erst nach dem Druecken. null = noch niemand.
-    val answering get() = if (buzzer && !buzzed) null else turn
+    // Wer gerade raet: der Spieler am Zug, beim Buzzer erst nach dem Druecken. null = noch niemand bzw. alle (Duell).
+    val answering get() = if ((buzzer && !buzzed) || duel) null else turn
     // Ueber alle Spiele, gespeichert in "settings" (wird in init geladen)
     var stats by mutableStateOf<Map<String, Stats>>(emptyMap())
         private set
@@ -512,8 +525,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun placeCard(named: Boolean) =
         commit(
             game.placed(currentCard(), placedRight == true, named, challenges.keys.toList(), thief, bought),
-            player = turn,
-            hit = placedRight == true && !bought,
+            mapOf(turn to (placedRight == true && !bought)),
         )
 
     // Hitster wie im Original: 3 Tokens, und die Karte kommt ohne Raten an den richtigen Platz.
@@ -530,18 +542,42 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     // Ziel erreicht, aber Gleichstand an der Spitze: Es wird weitergespielt.
     val tiebreak get() = game.reached(target) && game.tied
 
-    fun score(points: Int) =
-        commit(game.scored(currentCard(), answering, if (bonus) 2 * points else points, buzzer = buzzer), answering, points > 0)
+    // exact = Jahr genau getroffen (fuer die Highlights).
+    fun score(points: Int, exact: Boolean = false) {
+        val p = answering
+        val next = game.scored(currentCard(), p, if (bonus) 2 * points else points, buzzer = buzzer, exact = exact)
+        commit(next, if (p != null) mapOf(p to (points > 0)) else emptyMap())
+    }
+
+    // Multiple Choice: Antwort tippen loest gleich auf.
+    fun choose(i: Int) {
+        picked = i
+        reveal()
+    }
+
+    // Jahres-Duell: nur vierstellige Jahre zaehlen, halb Getipptes nicht.
+    private val duelGuesses get() = guesses.mapNotNull { (p, text) -> text.takeIf { it.length == 4 }?.toIntOrNull()?.let { p to it } }.toMap()
+
+    // null, solange das Jahr noch gesucht wird.
+    val duelResult get() = year?.let { duelPoints(duelGuesses, it) }
+
+    fun scoreDuel() {
+        val y = year ?: return
+        val points = duelPoints(duelGuesses, y).mapValues { (_, n) -> if (bonus) 2 * n else n }
+        val next = game.dueled(currentCard(), points, exact = duelGuesses.filterValues { it == y }.keys)
+        commit(next, duelGuesses.mapValues { (p, _) -> p in points })
+    }
 
     private fun currentCard() = song?.let { Card(year ?: 0, it.title, it.artist, it.id) }
 
     // Neuen Spielstand uebernehmen, Rueckgaengig vorbereiten, dann naechster Song oder Spielende.
-    private fun commit(next: Game, player: Int?, hit: Boolean) {
+    // hits: wer bei diesem Song geraten hat -> ob mit Erfolg (fuer die Statistik).
+    private fun commit(next: Game, hits: Map<Int, Boolean>) {
         val back = snapshot()
         val y = year
-        if (player != null && y != null) saveStats(stats.withSong(names[player].trim(), y, hit))
+        if (y != null) saveStats(hits.entries.fold(stats) { s, (p, hit) -> s.withSong(names[p].trim(), y, hit) })
         game = next
-        if (game.over(target, buzzer)) {
+        if (game.over(target, rounds = !buzzer && !duel)) {
             end()
         } else {
             saveGame()
@@ -565,6 +601,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val oldYear = year
         val oldChecked = yearChecked
         val oldSlot = slot
+        val oldOptions = options.toList()
+        val oldRight = rightOption
+        val oldPicked = picked
+        val oldGuesses = guesses.toMap()
         return {
             job?.cancel()
             timer?.cancel()
@@ -583,6 +623,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             year = oldYear
             yearChecked = oldChecked
             slot = oldSlot
+            options.clear()
+            options += oldOptions
+            rightOption = oldRight
+            picked = oldPicked
+            guesses.clear()
+            guesses += oldGuesses
             undo = null
             errorText = null
             saveGame()
@@ -656,6 +702,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val oldOut = out.filter { it != i }.map(::shift)
         out.clear()
         out += oldOut
+        val oldGuesses = guesses.toMap()
+        guesses.clear()
+        oldGuesses.forEach { (p, g) -> if (p != i) guesses[shift(p)] = g }
         playersChanged()
         if (answeringNow) launchJob { loadSong(announce = true) }
     }
@@ -737,14 +786,28 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         guess = ""
         bought = false
         challenges.clear()
+        options.clear()
+        rightOption = -1
+        picked = null
+        guesses.clear()
         if (announce) {
-            say(listOfNotNull("${name(turn)} ist dran.".takeIf { !buzzer }, "Bonusrunde!".takeIf { bonus }, "Stechen!".takeIf { tiebreak }).joinToString(" "))
+            say(listOfNotNull("${name(turn)} ist dran.".takeIf { !buzzer && !duel }, "Bonusrunde!".takeIf { bonus }, "Stechen!".takeIf { tiebreak }).joinToString(" "))
         }
         // Hoerprobe immer frisch holen: Deezer-Preview-Links laufen nach ein paar Minuten ab.
         val t = nextTrack()
         if (t.optString("preview").isEmpty()) throw IOException("Kein Hörbeispiel - nimm einen anderen Song")
         val s = songOf(t)
         val wav = if (effect == Effect.NONE || effect == Effect.CHIPMUNK) null else withEffect(s.preview)
+        if (choice) {
+            // Falsche Antworten: 3 andere Songs aus derselben Playlist, gleichzeitig geholt. Doppelte gibt es
+            // nicht, das Deck ist beim Start nach Kuenstler und Titel bereinigt.
+            val others = coroutineScope {
+                deck.filter { it != s.id }.shuffled().take(3).map { id -> async { songOf(getJson("https://api.deezer.com/track/$id")) } }.awaitAll()
+            }
+            val all = (others + s).shuffled()
+            options += all.map { it.title to it.artist }
+            rightOption = all.indexOf(s)
+        }
         song = s
         play(s.preview, wav, chipmunk = effect == Effect.CHIPMUNK) // laedt schon waehrend des 3-2-1
         // 3-2-1 vor jedem Song, fuer die Spannung. Musik und Rate-Countdown starten erst danach.

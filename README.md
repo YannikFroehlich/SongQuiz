@@ -15,6 +15,11 @@ herum. Für Teams einfach Teamnamen statt Spielernamen eintragen.
   zeigt die App alle Zeitleisten.
 - **Buzzer:** Alle raten gleichzeitig, wer zuerst auf seinen Namen drückt, antwortet. Wer es doch
   nicht weiß, ist für den Song raus, und die anderen dürfen nochmal.
+- **Multiple Choice:** Der Spieler am Zug tippt eine von 4 Antworten (Titel und Künstler), richtig = 2
+  Punkte. Die falschen Antworten sind andere Songs aus derselben Playlist. Gut für Kinder und alle, die
+  wenig Musik kennen.
+- **Jahres-Duell:** Alle tippen gleichzeitig ein Jahr ein. Wer am nächsten dran ist, bekommt 1 Punkt,
+  genau getroffen 2. Gleich nah: alle.
 
 Die Hörproben von Deezer sind meist der Refrain, in dem der Titel gesungen wird. Dagegen gibt es unter
 "Regeln" Effekte: **Ohne Gesang** (Stimme in der Stereomitte herausgerechnet), **Rückwärts**, **Durch die
@@ -28,10 +33,10 @@ suchen oder per Deezer-Link hinzufügen und mehrere mischen, Künstler-Runde (Su
 nimmt die Top-Songs), Ansagen per Sprachausgabe (wer dran ist, wer gewinnt), beim Auflösen den ganzen
 Song in Deezer öffnen, letzten Zug rückgängig machen, Spieler
 mitten im Spiel dazunehmen oder rausnehmen, Spiel jederzeit mit ✕ oder der Zurück-Taste beenden,
-Highlights (ältester und neuester Song, bester Song, Songs ohne Punkte), Songliste und Ergebnis zum
-Teilen am Ende, Statistik über alle Spiele (Siege und wer welches Jahrzehnt am besten kennt). Im
-Querformat stehen die Inhalte in zwei Spalten. Ein laufendes Spiel wird gespeichert und beim nächsten
-Start fortgesetzt.
+Highlights (ältester und neuester Song, bester Song, Songs ohne Punkte, wer das Jahr wie oft genau
+getroffen hat), Songliste und Ergebnis zum Teilen am Ende, Statistik über alle Spiele (Siege und wer
+welches Jahrzehnt am besten kennt). Im Querformat stehen die Inhalte in zwei Spalten. Ein laufendes
+Spiel wird gespeichert und beim nächsten Start fortgesetzt.
 
 Alles kostenlos: Deezer-API ohne Key, MusicBrainz ohne Key, Gemini über den Gratis-Tarif von Firebase AI Logic.
 

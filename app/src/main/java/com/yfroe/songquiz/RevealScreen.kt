@@ -86,6 +86,8 @@ internal fun Reveal(vm: GameViewModel) {
     ) {
         when {
             vm.hitster -> HitsterResult(vm)
+            vm.choice -> ChoiceResult(vm)
+            vm.duel -> DuelResult(vm)
             vm.answering != null -> ClassicScoring(vm, song, color)
             else -> {
                 Text("Niemand wusste es.", style = MaterialTheme.typography.titleMedium, color = Brand.Muted)
@@ -225,8 +227,58 @@ private fun ClassicScoring(vm: GameViewModel, song: Song, color: Color) {
     if (vm.bonus) Text("★ Bonusrunde: doppelte Punkte", color = Brand.Sun, fontWeight = FontWeight.Bold)
     BigButton("Weiter  +${if (vm.bonus) 2 * points else points}", {
         vm.sound(if (points > 0) Sfx.Sound.RIGHT else Sfx.Sound.WRONG)
-        vm.score(points)
+        vm.score(points, exact = yearExact)
     })
+}
+
+// Multiple Choice: richtig = 2 Punkte. Die Antwort steht fest, also gleich Ton und Vibration.
+@Composable
+private fun ChoiceResult(vm: GameViewModel) {
+    val right = vm.picked != null && vm.picked == vm.rightOption
+    val haptic = LocalHapticFeedback.current
+    LaunchedEffect(Unit) {
+        haptic.performHapticFeedback(if (right) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
+        vm.sound(if (right) Sfx.Sound.RIGHT else Sfx.Sound.WRONG)
+    }
+    val tipped = vm.picked?.let { vm.options.getOrNull(it) }?.let { (title, artist) -> "Getippt: $title – $artist" } ?: "Nichts getippt."
+    if (right) {
+        ResultBadge("✓", "Richtig!", tipped, Brand.Mint, shake = false)
+    } else {
+        ResultBadge("✗", "Leider falsch", tipped, Brand.Wrong, shake = true)
+    }
+    val points = if (right) 2 else 0
+    if (vm.bonus) Text("★ Bonusrunde: doppelte Punkte", color = Brand.Sun, fontWeight = FontWeight.Bold)
+    BigButton("Weiter  +${if (vm.bonus) 2 * points else points}", { vm.score(points) })
+}
+
+// Jahres-Duell: alle Tipps mit Abstand zum Jahr; wer am naechsten dran war, punktet (genau = 2).
+@Composable
+private fun DuelResult(vm: GameViewModel) {
+    val result = vm.duelResult
+    val year = vm.year
+    if (result == null || year == null) {
+        Text("Warte auf das Jahr…", color = Brand.Muted)
+    } else {
+        vm.scores.indices.forEach { i ->
+            val guess = vm.guesses[i]?.takeIf { it.length == 4 }?.toIntOrNull()
+            val points = result[i]?.let { if (vm.bonus) 2 * it else it }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Avatar(initial(vm, i), playerColor(i), 32.dp, ring = points != null)
+                Text(vm.name(i), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    guess?.let { "$it · " + if (it == year) "genau!" else "±${kotlin.math.abs(it - year)}" } ?: "–",
+                    color = Brand.Muted,
+                )
+                Text(points?.let { "+$it" } ?: "", color = playerColor(i), fontWeight = FontWeight.Bold)
+            }
+        }
+        if (result.isEmpty()) Text("Keiner hat geschätzt.", color = Brand.Muted)
+    }
+    if (vm.bonus) Text("★ Bonusrunde: doppelte Punkte", color = Brand.Sun, fontWeight = FontWeight.Bold)
+    BigButton("Weiter", {
+        vm.sound(if (result.isNullOrEmpty()) Sfx.Sound.WRONG else Sfx.Sound.RIGHT)
+        vm.scoreDuel()
+    }, enabled = result != null)
 }
 
 @Composable

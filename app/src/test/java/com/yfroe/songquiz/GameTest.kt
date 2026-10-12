@@ -105,6 +105,7 @@ class GameTest {
             turn = 1,
             starter = 1,
             answers = listOf(-1 to 0),
+            exactYears = listOf(0, 2),
         )
         assertEquals(Triple(g, listOf(5L, 6L, 7L), 2), gameOf(gameJson(g, listOf(5L, 6L, 7L), 2)))
     }
@@ -168,16 +169,35 @@ class GameTest {
     }
 
     @Test
+    fun duelClosestScoresExactDouble() {
+        assertEquals(mapOf(1 to 1, 2 to 1), duelPoints(mapOf(0 to 1970, 1 to 1983, 2 to 1987), 1985))
+        assertEquals(mapOf(0 to 2), duelPoints(mapOf(0 to 1985, 1 to 1986), 1985))
+        assertEquals(emptyMap<Int, Int>(), duelPoints(emptyMap(), 1985))
+
+        // Alle punkten gleichzeitig, kein Zugwechsel; exakte Jahre zaehlen fuer die Highlights
+        val g = Game(listOf(1, 0, 0), turn = 2).dueled(song, mapOf(0 to 2, 2 to 1), exact = setOf(0))
+        assertEquals(listOf(3, 0, 1), g.scores)
+        assertEquals(2, g.turn)
+        assertEquals(listOf(0 to 2), g.answers)
+        assertEquals(listOf(1, 0, 0), g.exactYears)
+        val classic = Game(listOf(0, 0)).scored(song, answering = 1, points = 4, exact = true).scored(song, answering = 0, points = 2)
+        assertEquals(listOf(0, 1), classic.exactYears)
+        assertEquals("Jahr exakt getroffen" to "P2 3×, P0 1×", g.copy(exactYears = listOf(1, 0, 3)).highlights { "P$it" }.last())
+    }
+
+    @Test
     fun playersJoinAndLeave() {
-        val g = Game(listOf(5, 3, 7), tokens = listOf(1, 2, 3), turn = 1, starter = 2, answers = listOf(1 to 3, 2 to 1))
+        val g = Game(listOf(5, 3, 7), tokens = listOf(1, 2, 3), turn = 1, starter = 2, answers = listOf(1 to 3, 2 to 1), exactYears = listOf(4, 0, 1))
         val joined = g.withPlayer(listOf(card(1980)), startTokens = 2)
         assertEquals(listOf(5, 3, 7, 1), joined.scores)
         assertEquals(listOf(card(1980)), joined.timelines[3])
         assertEquals(listOf(1, 2, 3, 2), joined.tokens)
+        assertEquals(listOf(4, 0, 1, 0), joined.exactYears)
         // Spieler 0 geht: alle ruecken vor, der am Zug bleibt am Zug
         val left = g.without(0)
         assertEquals(listOf(3, 7), left.scores)
         assertEquals(listOf(2, 3), left.tokens)
+        assertEquals(listOf(0, 1), left.exactYears)
         assertEquals(0, left.turn)
         assertEquals(1, left.starter)
         assertEquals(listOf(0 to 3, 1 to 1), left.answers)
@@ -190,18 +210,18 @@ class GameTest {
     @Test
     fun targetOnlyAtRoundEndExceptBuzzer() {
         val g = Game(listOf(10, 4), turn = 1)
-        assertFalse(g.over(target = 10, buzzer = false)) // Spieler 1 ist noch dran
-        assertTrue(g.copy(turn = 0).over(target = 10, buzzer = false))
-        assertTrue(g.over(target = 10, buzzer = true))
-        assertFalse(g.copy(turn = 0).over(target = 0, buzzer = false)) // Endlos
+        assertFalse(g.over(target = 10, rounds = true)) // Spieler 1 ist noch dran
+        assertTrue(g.copy(turn = 0).over(target = 10, rounds = true))
+        assertTrue(g.over(target = 10, rounds = false))
+        assertFalse(g.copy(turn = 0).over(target = 0, rounds = true)) // Endlos
         // Hat Spieler 1 angefangen, ist die Runde erst um, wenn er wieder dran ist
         val second = Game(listOf(10, 4), turn = 0, starter = 1)
-        assertFalse(second.over(target = 10, buzzer = false))
-        assertTrue(second.copy(turn = 1).over(target = 10, buzzer = false))
+        assertFalse(second.over(target = 10, rounds = true))
+        assertTrue(second.copy(turn = 1).over(target = 10, rounds = true))
         // Gleichstand an der Spitze: Stechen, auch beim Buzzer
         val tie = Game(listOf(11, 11, 3))
-        assertFalse(tie.over(target = 10, buzzer = false))
-        assertFalse(tie.over(target = 10, buzzer = true))
-        assertTrue(tie.copy(scores = listOf(12, 11, 3)).over(target = 10, buzzer = false))
+        assertFalse(tie.over(target = 10, rounds = true))
+        assertFalse(tie.over(target = 10, rounds = false))
+        assertTrue(tie.copy(scores = listOf(12, 11, 3)).over(target = 10, rounds = true))
     }
 }

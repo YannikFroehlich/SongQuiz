@@ -2,6 +2,7 @@ package com.yfroe.songquiz
 
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.abs
 
 // Spielregeln, Daten und Hilfsfunktionen ohne Android - alles hier ist mit Unit-Tests pruefbar.
 
@@ -77,10 +78,20 @@ data class Game(
     val starter: Int = 0,
     // Pro gewertetem Song (wie history): wer geantwortet hat (-1 = keiner) und seine Punkte. Fuer die Highlights.
     val answers: List<Pair<Int, Int>> = emptyList(),
+    // Pro Spieler: wie oft das Jahr genau getroffen. Fuer die Highlights.
+    val exactYears: List<Int> = List(scores.size) { 0 },
 ) {
     // Song gewertet: answering bekommt points, owner die Karte in die Zeitleiste und dafuer 1 Punkt.
     // Danach ist der Naechste dran, ausser beim Buzzer (dort bestimmt das Druecken, wer antwortet).
-    fun scored(card: Card?, answering: Int?, points: Int, owner: Int? = null, buzzer: Boolean = false): Game {
+    // exact = answering hat das Jahr genau getroffen.
+    fun scored(
+        card: Card?,
+        answering: Int?,
+        points: Int,
+        owner: Int? = null,
+        buzzer: Boolean = false,
+        exact: Boolean = false,
+    ): Game {
         val s = scores.toMutableList()
         val t = timelines.toMutableList()
         if (card != null && owner != null) {
@@ -93,13 +104,30 @@ data class Game(
             timelines = t,
             history = if (card != null) history + card else history,
             answers = if (card != null) answers + ((answering ?: -1) to if (answering != null) points else 0) else answers,
+            exactYears = exactYears.mapIndexed { i, n -> if (exact && i == answering) n + 1 else n },
             turn = if (buzzer) turn else (turn + 1) % scores.size,
         )
     }
 
+    // Jahres-Duell: alle schaetzen gleichzeitig, points pro Spieler (siehe duelPoints), exact = wer das Jahr
+    // genau hatte. Kein Zugwechsel. Fuer die Highlights zaehlt der Spieler mit den meisten Punkten.
+    fun dueled(card: Card?, points: Map<Int, Int>, exact: Set<Int>): Game {
+        val best = points.maxByOrNull { it.value }
+        return copy(
+            scores = scores.mapIndexed { i, s -> s + (points[i] ?: 0) },
+            history = if (card != null) history + card else history,
+            answers = if (card != null) answers + ((best?.key ?: -1) to (best?.value ?: 0)) else answers,
+            exactYears = exactYears.mapIndexed { i, n -> if (i in exact) n + 1 else n },
+        )
+    }
+
     // Neuer Spieler mitten im Spiel: hinten dran, mit seinen Startkarten (Hitster) als Punkten.
-    fun withPlayer(start: List<Card>, startTokens: Int) =
-        copy(scores = scores + start.size, timelines = timelines + listOf(start), tokens = tokens + startTokens)
+    fun withPlayer(start: List<Card>, startTokens: Int) = copy(
+        scores = scores + start.size,
+        timelines = timelines + listOf(start),
+        tokens = tokens + startTokens,
+        exactYears = exactYears + 0,
+    )
 
     // Spieler i geht, mit Punkten und Karten. Wer nach ihm kam, rueckt eine Nummer vor;
     // war er dran oder hat angefangen, uebernimmt der Naechste.
@@ -110,6 +138,7 @@ data class Game(
             scores = scores.filterIndexed { k, _ -> k != i },
             timelines = timelines.filterIndexed { k, _ -> k != i },
             tokens = tokens.filterIndexed { k, _ -> k != i },
+            exactYears = exactYears.filterIndexed { k, _ -> k != i },
             answers = answers.map { (p, points) -> (if (p == i) -1 else shift(p)) to points },
             turn = shift(turn) % left,
             starter = shift(starter) % left,
@@ -136,6 +165,8 @@ data class Game(
                 if (none > 0) out += "Ohne Punkte" to "$none von ${history.size} Songs"
             }
         }
+        val exact = exactYears.withIndex().filter { it.value > 0 }.sortedByDescending { it.value }
+        if (exact.isNotEmpty()) out += "Jahr exakt getroffen" to exact.joinToString { "${name(it.index)} ${it.value}×" }
         return out
     }
 
@@ -159,9 +190,9 @@ data class Game(
         return copy(tokens = k).scored(card, null, 0, owner = if (right) turn else thief)
     }
 
-    // Ziel erst am Rundenende pruefen, damit alle gleich oft dran waren. Beim Buzzer gibt es keine Runden.
-    // Gleichstand an der Spitze: Stechen, es geht weiter, bis einer vorne liegt.
-    fun over(target: Int, buzzer: Boolean) = reached(target) && (buzzer || turn == starter) && !tied
+    // Ziel erst am Rundenende pruefen, damit alle gleich oft dran waren. Ohne Runden (Buzzer, Jahres-Duell:
+    // alle raten jeden Song) nach jedem Song. Gleichstand an der Spitze: Stechen, bis einer vorne liegt.
+    fun over(target: Int, rounds: Boolean) = reached(target) && (!rounds || turn == starter) && !tied
 
     fun reached(target: Int) = target > 0 && scores.any { it >= target }
 
@@ -223,6 +254,7 @@ fun gameJson(game: Game, deck: List<Long>, pos: Int): JSONObject = JSONObject()
     .put("history", cardsJson(game.history))
     .put("tokens", JSONArray(game.tokens))
     .put("answers", JSONArray(game.answers.map { JSONArray(listOf(it.first, it.second)) }))
+    .put("exact", JSONArray(game.exactYears))
 
 fun gameOf(json: JSONObject): Triple<Game, List<Long>, Int> {
     val scores = json.getJSONArray("scores")
@@ -239,6 +271,7 @@ fun gameOf(json: JSONObject): Triple<Game, List<Long>, Int> {
         starter = json.optInt("starter"), // aeltere Spielstaende: Spieler 1
         answers = json.optJSONArray("answers")?.let { a -> List(a.length()) { a.getJSONArray(it).let { p -> p.getInt(0) to p.getInt(1) } } }
             ?: emptyList(),
+        exactYears = List(scores.length()) { json.optJSONArray("exact")?.optInt(it) ?: 0 },
     )
     return Triple(game, List(deck.length()) { deck.getLong(it) }, json.getInt("pos"))
 }
@@ -259,6 +292,12 @@ fun statsOf(json: JSONObject): Map<String, Stats> = json.keys().asSequence().ass
     Stats(p.optInt("games"), p.optInt("wins"), decades)
 }
 
+// Jahres-Duell: wer am naechsten dran ist, bekommt 1 Punkt, genau getroffen 2. Gleich nah: alle.
+fun duelPoints(guesses: Map<Int, Int>, year: Int): Map<Int, Int> {
+    val best = guesses.values.minOfOrNull { abs(it - year) } ?: return emptyMap()
+    return guesses.filterValues { abs(it - year) == best }.mapValues { if (best == 0) 2 else 1 }
+}
+
 // Hitster: Platz, an den ein Song mit diesem Jahr gehoert (fuer "Karte kaufen").
 fun rightSlot(years: List<Int>, year: Int) = years.count { it < year }
 
@@ -277,5 +316,6 @@ fun tracksUrl(id: Long) =
 enum class Screen { SETUP, TURN, REVEAL, END, STATS }
 
 // Buzzer: wie Klassisch, aber alle raten gleichzeitig und wer zuerst drueckt, antwortet.
-enum class Mode { CLASSIC, HITSTER, BUZZER }
+// CHOICE: der Spieler am Zug tippt eine von 4 Antworten. DUEL: alle schaetzen das Jahr, der Naechste punktet.
+enum class Mode { CLASSIC, HITSTER, BUZZER, CHOICE, DUEL }
 

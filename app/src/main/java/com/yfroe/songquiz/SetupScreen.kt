@@ -111,6 +111,18 @@ internal fun Setup(vm: GameViewModel) {
         ModeCard("Buzzer", "Alle raten gleichzeitig – wer zuerst drückt, antwortet", vm.buzzer, Modifier, { vm.mode = Mode.BUZZER }) {
             Avatar("!", Brand.Coral, 40.dp)
         }
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ModeCard("Multiple Choice", "4 Antworten, eine ist richtig – auch für Nicht-Experten", vm.choice, Modifier.weight(1f), {
+                vm.mode = Mode.CHOICE
+            }) {
+                Avatar("?", Brand.Sky, 40.dp)
+            }
+            ModeCard("Jahres-Duell", "Alle schätzen das Jahr, wer am nächsten dran ist, punktet", vm.duel, Modifier.weight(1f), {
+                vm.mode = Mode.DUEL
+            }) {
+                Avatar("±", Brand.Sun, 40.dp)
+            }
+        }
     }
 
     PaneBreak()

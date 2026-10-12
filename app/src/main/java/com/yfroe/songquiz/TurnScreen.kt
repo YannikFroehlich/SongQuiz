@@ -79,7 +79,12 @@ internal fun Turn(vm: GameViewModel) {
     if (who != null) {
         PlayerHeader(initial(vm, who), vm.name(who), color, Modifier.enter(0), if (vm.buzzer) "ANTWORTET" else "AM ZUG")
     } else {
-        Text("Wer weiß es?", Modifier.enter(0), style = MaterialTheme.typography.headlineLarge, color = color)
+        Text(
+            if (vm.duel) "Alle schätzen!" else "Wer weiß es?",
+            Modifier.enter(0),
+            style = MaterialTheme.typography.headlineLarge,
+            color = color,
+        )
     }
     if (vm.bonus) Text("★ Bonusrunde: doppelte Punkte", Modifier.enter(0), color = Brand.Sun, fontWeight = FontWeight.Bold)
     if (vm.tiebreak) Text("⚔ Stechen: Gleichstand an der Spitze", Modifier.enter(0), color = Brand.Coral, fontWeight = FontWeight.Bold)
@@ -148,6 +153,8 @@ internal fun Turn(vm: GameViewModel) {
                 vm.intro > 0 -> "Gleich geht's los…"
                 vm.buzzer && who == null -> "Erkannt? Schnell auf deinen Namen drücken!"
                 vm.buzzer -> "Künstler, Titel und Jahr sagen!"
+                vm.choice -> "Welcher Song ist das?"
+                vm.duel -> "Aus welchem Jahr? Wer am nächsten dran ist, punktet."
                 !vm.hitster -> "Künstler, Titel und Jahr raten!"
                 cards.isEmpty() -> "Erste Karte – sie kommt sicher in deine Zeitleiste."
                 else -> "Wo gehört der Song in deine Zeitleiste?"
@@ -193,6 +200,44 @@ internal fun Turn(vm: GameViewModel) {
         }
     }
 
+    // Multiple Choice: Antippen loest gleich auf.
+    if (vm.choice && live) {
+        Column(Modifier.fillMaxWidth().enter(3), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            vm.options.forEachIndexed { i, (title, artist) ->
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Brand.PanelHigh)
+                        .border(1.dp, Brand.Line, RoundedCornerShape(18.dp))
+                        .clickable(role = Role.Button) { vm.choose(i) }
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                ) {
+                    Text(title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(artist, style = MaterialTheme.typography.bodySmall, color = Brand.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+
+    // Jahres-Duell: jeder tippt sein Jahr in sein Feld.
+    if (vm.duel && live) {
+        vm.scores.indices.forEach { i ->
+            OutlinedTextField(
+                value = vm.guesses[i].orEmpty(),
+                onValueChange = { vm.guesses[i] = it.filter(Char::isDigit).take(4) },
+                modifier = Modifier.fillMaxWidth().enter(3),
+                label = { Text("Jahr von ${vm.name(i)}") },
+                leadingIcon = { Avatar(initial(vm, i), playerColor(i), 32.dp) },
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                // "Weiter" springt ins naechste Feld.
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = playerColor(i), unfocusedBorderColor = Brand.Line),
+            )
+        }
+    }
+
     // Klassisch: Jahr vorher eintippen, dann wertet die App das Jahr beim Aufloesen selbst.
     if (vm.mode == Mode.CLASSIC && live) {
         val keyboard = LocalSoftwareKeyboardController.current
@@ -209,7 +254,7 @@ internal fun Turn(vm: GameViewModel) {
         )
     }
     BigButton(
-        "Auflösen",
+        if (vm.choice) "Weiß nicht – auflösen" else "Auflösen",
         vm::reveal,
         Modifier.enter(3),
         enabled = live && (cards.isEmpty() || vm.slot != null),
