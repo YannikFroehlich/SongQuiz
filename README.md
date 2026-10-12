@@ -66,6 +66,8 @@ AI Studio unter "Rate limits".
 
 ## Hinweise
 
+- Auf dem Fernseher: in den Android-Schnelleinstellungen "Bildschirm übertragen" (je nach Handy auch
+  "Smart View") wählen und auf Chromecast oder Smart-TV spiegeln. Der Ton kommt dann auch vom TV.
 - Der Debug-Token gilt pro Gerät und Installation. Behalte ihn für dich.
 - Für den Play Store müsste App Check auf Play Integrity umgestellt werden.
 - Die Hörproben werden nur gestreamt, nicht gespeichert (Deezer-Nutzungsbedingungen).

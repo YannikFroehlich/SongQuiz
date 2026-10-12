@@ -3,6 +3,7 @@ package com.yfroe.songquiz
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.json.JSONObject
 import org.junit.Test
 
 class GameTest {
@@ -82,6 +83,43 @@ class GameTest {
         assertEquals(1, stats.getValue("Anna").wins)
         assertEquals(2, stats.getValue("Ben").games)
         assertFalse("" in stats)
+    }
+
+    @Test
+    fun savedGameRoundTrip() {
+        val g = Game(listOf(2, 1), timelines = listOf(listOf(card(1970), song), listOf(card(1990))), tokens = listOf(3, 0), history = listOf(song), turn = 1)
+        assertEquals(Triple(g, listOf(5L, 6L, 7L), 2), gameOf(gameJson(g, listOf(5L, 6L, 7L), 2)))
+    }
+
+    @Test
+    fun oldSavedGameStillLoads() {
+        // Stand von vor Tokens, Songliste und Karten-id
+        val old = JSONObject(
+            """{"scores":[1,0],"turn":1,"pos":3,"deck":[11,12],"timelines":[[{"year":1985,"title":"Take On Me","artist":"a-ha"}],[]]}"""
+        )
+        val (g, deck, pos) = gameOf(old)
+        assertEquals(listOf(1, 0), g.scores)
+        assertEquals(listOf(Card(1985, "Take On Me", "a-ha", 0L)), g.timelines[0])
+        assertEquals(listOf(0, 0), g.tokens)
+        assertEquals(emptyList<Card>(), g.history)
+        assertEquals(listOf(11L, 12L), deck)
+        assertEquals(3, pos)
+    }
+
+    @Test
+    fun statsRoundTrip() {
+        val stats = mapOf("Anna" to Stats(3, 1, mapOf(1980 to Hits(5, 8), 2000 to Hits(1, 1))), "Ben" to Stats())
+        assertEquals(stats, statsOf(statsJson(stats)))
+        assertEquals(emptyMap<String, Stats>(), statsOf(JSONObject("{}")))
+    }
+
+    @Test
+    fun boughtSlotAndThief() {
+        val years = listOf(1970, 1985, 2000)
+        for (y in listOf(1960, 1970, 1980, 1985, 1999, 2000, 2020)) assertTrue("$y", fitsSlot(years, rightSlot(years, y), y))
+        // 1990 gehoert zwischen 1985 und 2000 (Platz 2): Spieler 4 lag daneben, Spieler 2 richtig
+        assertEquals(2, thiefOf(years, 1990, mapOf(4 to 3, 2 to 2)))
+        assertEquals(null, thiefOf(years, 1990, mapOf(4 to 0)))
     }
 
     @Test

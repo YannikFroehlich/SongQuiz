@@ -84,7 +84,7 @@ fun freshFirst(shuffled: List<Long>, played: List<Long>): List<Long> {
 class Song(val id: Long, val artist: String, val title: String, val preview: String, val deezerYear: Int?, val isrc: String)
 
 // id = Deezer-Track, fuer den Link in der Songliste am Ende. year 0 = Jahr war beim Werten noch unbekannt.
-class Card(val year: Int, val title: String, val artist: String, val id: Long)
+data class Card(val year: Int, val title: String, val artist: String, val id: Long)
 
 private fun cardsJson(cards: List<Card>) =
     JSONArray(cards.map { JSONObject().put("year", it.year).put("title", it.title).put("artist", it.artist).put("id", it.id) })
@@ -177,6 +177,55 @@ fun bestByDecade(stats: Map<String, Stats>): Map<Int, Pair<String, Hits>> =
         .groupBy { it.first }
         .mapValues { (_, list) -> list.maxBy { it.third.hit.toDouble() / it.third.total }.let { it.second to it.third } }
         .toSortedMap()
+
+// Laufendes Spiel fuer "settings", damit es nach einem Neustart weitergeht. deck/pos = Songs und naechster Song.
+fun gameJson(game: Game, deck: List<Long>, pos: Int): JSONObject = JSONObject()
+    .put("scores", JSONArray(game.scores))
+    .put("turn", game.turn)
+    .put("pos", pos)
+    .put("deck", JSONArray(deck))
+    .put("timelines", JSONArray(game.timelines.map(::cardsJson)))
+    .put("history", cardsJson(game.history))
+    .put("tokens", JSONArray(game.tokens))
+
+fun gameOf(json: JSONObject): Triple<Game, List<Long>, Int> {
+    val scores = json.getJSONArray("scores")
+    val timelines = json.getJSONArray("timelines")
+    // Spielstaende von vor den Tokens bzw. der Songliste: Tokens 0, Liste leer
+    val tokens = json.optJSONArray("tokens")
+    val deck = json.getJSONArray("deck")
+    val game = Game(
+        scores = List(scores.length()) { scores.getInt(it) },
+        timelines = List(scores.length()) { cardsOf(timelines.getJSONArray(it)) },
+        tokens = List(scores.length()) { tokens?.optInt(it) ?: 0 },
+        history = json.optJSONArray("history")?.let(::cardsOf) ?: emptyList(),
+        turn = json.getInt("turn"),
+    )
+    return Triple(game, List(deck.length()) { deck.getLong(it) }, json.getInt("pos"))
+}
+
+// {"Anna": {"games": 3, "wins": 1, "decades": {"1980": [5, 8]}}}
+fun statsJson(stats: Map<String, Stats>) = JSONObject().apply {
+    stats.forEach { (name, s) ->
+        val d = JSONObject()
+        s.decades.forEach { (k, h) -> d.put(k.toString(), JSONArray(listOf(h.hit, h.total))) }
+        put(name, JSONObject().put("games", s.games).put("wins", s.wins).put("decades", d))
+    }
+}
+
+fun statsOf(json: JSONObject): Map<String, Stats> = json.keys().asSequence().associateWith { name ->
+    val p = json.getJSONObject(name)
+    val d = p.optJSONObject("decades") ?: JSONObject()
+    val decades = d.keys().asSequence().associate { k -> k.toInt() to d.getJSONArray(k).let { Hits(it.getInt(0), it.getInt(1)) } }
+    Stats(p.optInt("games"), p.optInt("wins"), decades)
+}
+
+// Hitster: Platz, an den ein Song mit diesem Jahr gehoert (fuer "Karte kaufen").
+fun rightSlot(years: List<Int>, year: Int) = years.count { it < year }
+
+// Hitster: der erste Klauer (Spieler -> Platz), dessen Platz passt.
+fun thiefOf(years: List<Int>, year: Int, challenges: Map<Int, Int>) =
+    challenges.entries.firstOrNull { fitsSlot(years, it.value, year) }?.key
 
 class FoundPlaylist(val id: Long, val title: String, val tracks: Int, val owner: String)
 
@@ -300,63 +349,26 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // Spielstand nach jedem Zug sichern; Einstellungen und Namen speichert schon saveSettings().
-    private fun saveGame() {
-        val json = JSONObject()
-            .put("scores", JSONArray(scores))
-            .put("turn", turn)
-            .put("pos", pos)
-            .put("deck", JSONArray(deck))
-            .put("timelines", JSONArray(timelines.map(::cardsJson)))
-            .put("history", cardsJson(history))
-            .put("tokens", JSONArray(tokens))
-        settings.edit().putString("game", json.toString()).apply()
-    }
+    private fun saveGame() = settings.edit().putString("game", gameJson(game, deck, pos).toString()).apply()
 
     private fun clearGame() = settings.edit().remove("game").apply()
 
-    // {"Anna": {"games": 3, "wins": 1, "decades": {"1980": [5, 8]}}}
-    private fun loadStats(): Map<String, Stats> {
-        val json = JSONObject(settings.getString("stats", "{}")!!)
-        return json.keys().asSequence().associateWith { name ->
-            val p = json.getJSONObject(name)
-            val d = p.optJSONObject("decades") ?: JSONObject()
-            val decades = d.keys().asSequence().associate { k -> k.toInt() to d.getJSONArray(k).let { Hits(it.getInt(0), it.getInt(1)) } }
-            Stats(p.optInt("games"), p.optInt("wins"), decades)
-        }
-    }
+    private fun loadStats() = statsOf(JSONObject(settings.getString("stats", "{}")!!))
 
     private fun saveStats(new: Map<String, Stats>) {
         stats = new
-        val json = JSONObject()
-        new.forEach { (name, s) ->
-            val d = JSONObject()
-            s.decades.forEach { (k, h) -> d.put(k.toString(), JSONArray(listOf(h.hit, h.total))) }
-            json.put(name, JSONObject().put("games", s.games).put("wins", s.wins).put("decades", d))
-        }
-        settings.edit().putString("stats", json.toString()).apply()
+        settings.edit().putString("stats", statsJson(new).toString()).apply()
     }
 
     private fun resumeGame(): Boolean {
         val json = settings.getString("game", null) ?: return false
         return try {
-            val saved = JSONObject(json)
-            val savedScores = saved.getJSONArray("scores")
-            val n = savedScores.length()
-            if (n != names.size) return false
-            val savedDeck = saved.getJSONArray("deck")
-            val savedTimelines = saved.getJSONArray("timelines")
-            // Spielstaende von vor den Tokens: alle bei 0
-            val savedTokens = saved.optJSONArray("tokens")
-            deck = MutableList(savedDeck.length()) { savedDeck.getLong(it) }
-            pos = saved.getInt("pos")
-            game = Game(
-                scores = List(n) { savedScores.getInt(it) },
-                timelines = List(n) { cardsOf(savedTimelines.getJSONArray(it)) },
-                tokens = List(n) { savedTokens?.optInt(it) ?: 0 },
-                history = saved.optJSONArray("history")?.let(::cardsOf) ?: emptyList(),
-                turn = saved.getInt("turn"),
-            )
-            deck.isNotEmpty()
+            val (saved, savedDeck, savedPos) = gameOf(JSONObject(json))
+            if (saved.scores.size != names.size || savedDeck.isEmpty()) return false
+            game = saved
+            deck = savedDeck.toMutableList()
+            pos = savedPos
+            true
         } catch (e: JSONException) {
             clearGame()
             false
@@ -611,8 +623,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         get() {
             val y = year ?: return null
             if (placedRight != false) return null
-            val years = timelines[turn].map(Card::year)
-            return challenges.entries.firstOrNull { fitsSlot(years, it.value, y) }?.key
+            return thiefOf(timelines[turn].map(Card::year), y, challenges)
         }
 
     fun placeCard(named: Boolean) =
@@ -625,7 +636,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     // Hitster wie im Original: 3 Tokens, und die Karte kommt ohne Raten an den richtigen Platz.
     fun buyCard() {
         val y = year ?: return
-        slot = timelines[turn].count { it.year < y }
+        slot = rightSlot(timelines[turn].map(Card::year), y)
         bought = true
         reveal()
     }

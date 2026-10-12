@@ -41,4 +41,6 @@ dependencies {
     implementation("com.google.firebase:firebase-appcheck-debug")
 
     testImplementation("junit:junit:4.13.2")
+    // Echtes org.json fuer Unit-Tests; das aus android.jar ist dort nur ein Platzhalter ("Stub!").
+    testImplementation("org.json:json:20240303")
 }
