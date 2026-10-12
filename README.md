@@ -6,7 +6,8 @@ herum. Für Teams einfach Teamnamen statt Spielernamen eintragen.
 ## Modi
 
 - **Klassisch:** Der Spieler am Zug rät Künstler, Titel und Jahr. Nach "Auflösen" wird abgehakt, was
-  richtig war: je 1 Punkt, Jahr exakt +1 Bonus. Ein Tipp zeigt die Anfangsbuchstaben und kostet 1 Punkt.
+  richtig war: je 1 Punkt, Jahr exakt +1 Bonus. Das Jahr kann man vorher eintippen, dann wertet die App
+  es selbst. Ein Tipp zeigt die Anfangsbuchstaben und kostet 1 Punkt.
 - **Hitster:** Jeder baut eine Zeitleiste und legt den Song an die passende Stelle. Start mit einer
   offenen Karte und 2 Tokens. Titel und Künstler genannt = +1 Token (max. 5). Vor dem Auflösen darf
   jeder andere für 1 Token einen anderen Platz wählen und klauen: Liegt der Spieler am Zug falsch und
@@ -14,10 +15,16 @@ herum. Für Teams einfach Teamnamen statt Spielernamen eintragen.
 - **Buzzer:** Alle raten gleichzeitig, wer zuerst auf seinen Namen drückt, antwortet. Wer es doch
   nicht weiß, ist für den Song raus, und die anderen dürfen nochmal.
 
-Außerdem: Countdown, kurze Hörprobe an zufälliger Stelle (10 s oder 5 s), Playlists suchen oder per
-Deezer-Link hinzufügen, letzten Zug rückgängig machen, Songliste und Ergebnis zum Teilen am Ende,
-Statistik über alle Spiele (Siege und wer welches Jahrzehnt am besten kennt). Ein laufendes Spiel wird
-gespeichert und beim nächsten Start fortgesetzt.
+Die Hörproben von Deezer sind meist der Refrain, in dem der Titel gesungen wird. Dagegen gibt es unter
+"Regeln" Effekte: **Ohne Gesang** (Stimme in der Stereomitte herausgerechnet), **Rückwärts** und **Durch die
+Wand** (stark gedämpft, Text kaum zu verstehen). Beim Auflösen läuft der Song im Original.
+
+Außerdem: 3-2-1 vor jedem Song, Countdown, kurze Hörprobe an zufälliger Stelle (10 s oder 5 s),
+Bonusrunde (jeder 5. Song zählt doppelt, nicht im Hitster), Playlists suchen oder per Deezer-Link
+hinzufügen, letzten Zug rückgängig machen, Spiel jederzeit mit ✕ oder der Zurück-Taste beenden,
+Songliste und Ergebnis zum Teilen am Ende, Statistik über alle Spiele (Siege und wer welches Jahrzehnt am
+besten kennt). Im Querformat stehen die Inhalte in zwei Spalten. Ein laufendes Spiel wird gespeichert und
+beim nächsten Start fortgesetzt.
 
 Alles kostenlos: Deezer-API ohne Key, MusicBrainz ohne Key, Gemini über den Gratis-Tarif von Firebase AI Logic.
 
@@ -67,7 +74,8 @@ AI Studio unter "Rate limits".
 ## Hinweise
 
 - Auf dem Fernseher: in den Android-Schnelleinstellungen "Bildschirm übertragen" (je nach Handy auch
-  "Smart View") wählen und auf Chromecast oder Smart-TV spiegeln. Der Ton kommt dann auch vom TV.
+  "Smart View") wählen und auf Chromecast oder Smart-TV spiegeln. Der Ton kommt dann auch vom TV. Handy
+  quer halten (automatisches Drehen an), dann füllt die App den Fernseher in zwei Spalten.
 - Der Debug-Token gilt pro Gerät und Installation. Behalte ihn für dich.
 - Für den Play Store müsste App Check auf Play Integrity umgestellt werden.
 - Die Hörproben werden nur gestreamt, nicht gespeichert (Deezer-Nutzungsbedingungen).
