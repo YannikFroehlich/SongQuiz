@@ -74,6 +74,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     val playlists = mutableStateListOf<Pair<String, List<Long>>>()
     var playlist by mutableStateOf(0)
     var target by mutableStateOf(10) // 0 = ohne Punkteziel
+    var countdown by mutableStateOf(30) // Sekunden zum Raten, 0 = aus
+    var remaining by mutableStateOf(0)
+        private set
     // Hitster-Modus: jeder baut eine Zeitleiste; Punkte = Anzahl Karten.
     var hitster by mutableStateOf(false)
     val timelines = mutableStateListOf<List<Card>>()
@@ -102,6 +105,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private var background = false
     private var resumeLater = false
     private var job: Job? = null
+    private var timer: Job? = null
     // "_mb": neuer Cache, damit alte reine Gemini-Jahre nicht ueber MusicBrainz gewinnen.
     private val years = app.getSharedPreferences("years_mb", Context.MODE_PRIVATE)
     private val settings = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -197,7 +201,22 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun reveal() {
+        timer?.cancel()
         screen = Screen.REVEAL
+    }
+
+    // Zaehlt nur, solange die App im Vordergrund ist (wie die Musik), und loest bei 0 automatisch auf.
+    private fun startTimer() {
+        timer?.cancel()
+        remaining = countdown
+        if (countdown == 0) return
+        timer = viewModelScope.launch {
+            while (remaining > 0) {
+                delay(1000)
+                if (!background) remaining--
+            }
+            reveal()
+        }
     }
 
     fun correctYear(y: Int) {
@@ -228,15 +247,18 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun skip() = launchJob { loadSong() }
 
     // null, solange das Jahr noch gesucht wird. Leere Zeitleiste: erste Karte ist immer richtig.
+    // Kein Platz gewaehlt (Countdown abgelaufen) = falsch.
     val placedRight: Boolean?
-        get() = year?.let { fitsSlot(timelines[turn].map(Card::year), slot ?: 0, it) }
+        get() {
+            val cards = timelines[turn]
+            if (cards.isNotEmpty() && slot == null) return false
+            return year?.let { fitsSlot(cards.map(Card::year), slot ?: 0, it) }
+        }
 
     fun placeCard() {
-        val s = song ?: return
-        val y = year ?: return
-        val right = placedRight == true
-        if (right) timelines[turn] = (timelines[turn] + Card(y, s.title, s.artist)).sortedBy { it.year }
-        score(if (right) 1 else 0)
+        val card = if (placedRight == true) song?.let { s -> year?.let { Card(it, s.title, s.artist) } } else null
+        if (card != null) timelines[turn] = (timelines[turn] + card).sortedBy { it.year }
+        score(if (card != null) 1 else 0)
     }
 
     fun score(points: Int) {
@@ -250,6 +272,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun end() {
         job?.cancel()
+        timer?.cancel()
         stopMusic()
         screen = Screen.END
     }
@@ -275,6 +298,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun loadSong() {
+        timer?.cancel()
         stopMusic()
         song = null
         cover = null
@@ -296,6 +320,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         )
         song = s
         play(s.preview)
+        startTimer()
         // Cover laedt waehrend der Song laeuft, damit es beim Aufloesen schon da ist. Fehlt es, egal.
         cover = t.optJSONObject("album")?.optString("cover_big")?.takeIf { it.isNotEmpty() }?.let {
             try {

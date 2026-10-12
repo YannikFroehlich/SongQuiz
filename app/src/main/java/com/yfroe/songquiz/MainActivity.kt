@@ -27,6 +27,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -146,6 +147,12 @@ private fun Setup(vm: GameViewModel) {
         FilterChip(selected = !vm.hitster, onClick = { vm.hitster = false }, label = { Text("Klassisch") })
         FilterChip(selected = vm.hitster, onClick = { vm.hitster = true }, label = { Text("Hitster (Zeitleiste)") })
     }
+    Text("Countdown zum Raten", style = MaterialTheme.typography.titleMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(0, 15, 30, 45, 60).forEach { s ->
+            FilterChip(selected = vm.countdown == s, onClick = { vm.countdown = s }, label = { Text(if (s == 0) "Aus" else "$s s") })
+        }
+    }
     Text(if (vm.hitster) "Karten zum Sieg" else "Punkteziel", style = MaterialTheme.typography.titleMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(5, 10, 15, 20, 0).forEach { t ->
@@ -170,6 +177,14 @@ private fun Turn(vm: GameViewModel) {
         },
         style = MaterialTheme.typography.titleMedium,
     )
+    if (vm.countdown > 0 && vm.song != null) {
+        Text(
+            "⏱ ${vm.remaining} s",
+            style = MaterialTheme.typography.headlineMedium,
+            color = if (vm.remaining <= 5) MaterialTheme.colorScheme.error else Color.Unspecified,
+        )
+        LinearProgressIndicator(progress = { vm.remaining / vm.countdown.toFloat() }, modifier = Modifier.fillMaxWidth())
+    }
     val canReveal = vm.song != null && (cards.isEmpty() || vm.slot != null)
     Button(onClick = vm::reveal, modifier = Modifier.fillMaxWidth().height(64.dp), enabled = canReveal) {
         Text("Auflösen", style = MaterialTheme.typography.titleLarge)
@@ -255,7 +270,12 @@ private fun Reveal(vm: GameViewModel) {
     }
     if (vm.hitster) {
         val cards = vm.timelines[vm.turn]
-        if (cards.isNotEmpty()) Text("Gelegt: ${slotLabel(cards, vm.slot ?: 0)}", style = MaterialTheme.typography.titleMedium)
+        if (cards.isNotEmpty()) {
+            Text(
+                "Gelegt: " + (vm.slot?.let { slotLabel(cards, it) } ?: "kein Platz – Zeit abgelaufen"),
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
         // Rechnet bei einer Jahr-Korrektur automatisch neu, weil placedRight am Jahr haengt.
         val right = vm.placedRight
         Text(
