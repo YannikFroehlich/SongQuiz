@@ -1,0 +1,29 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      # Optional: base64 of the local ~/.android/debug.keystore, so the APK installs over local builds (see README).
+      DEBUG_KEYSTORE: ${{ secrets.DEBUG_KEYSTORE }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Restore debug keystore
+        if: env.DEBUG_KEYSTORE != ''
+        run: mkdir -p ~/.android && echo "$DEBUG_KEYSTORE" | base64 -d > ~/.android/debug.keystore
+      - run: ./gradlew assembleDebug testDebugUnitTest
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SongQuiz-debug
+          path: app/build/outputs/apk/debug/app-debug.apk

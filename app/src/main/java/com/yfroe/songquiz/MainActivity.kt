@@ -101,7 +101,8 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             SongQuizTheme {
-                val accent = if (vm.screen == Screen.SETUP || vm.scores.isEmpty()) Brand.Coral else playerColor(vm.turn)
+                val who = vm.answering.takeIf { vm.screen != Screen.SETUP && vm.scores.isNotEmpty() }
+                val accent = who?.let(::playerColor) ?: Brand.Coral
                 AnimatedBackground(accent) {
                     AnimatedContent(
                         targetState = vm.screen,
@@ -186,7 +187,8 @@ private fun Setup(vm: GameViewModel) {
         }
     }
 
-    Section("Spieler", Modifier.enter(1)) {
+    // Teams brauchen nichts Eigenes: Teamnamen statt Spielernamen eintragen.
+    Section("Spieler oder Teams", Modifier.enter(1)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("${vm.names.size} Spieler", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             RoundButton("−", { vm.names.removeAt(vm.names.lastIndex) }, enabled = vm.names.size > 1)
@@ -208,12 +210,16 @@ private fun Setup(vm: GameViewModel) {
 
     Section("Modus", Modifier.enter(2)) {
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ModeCard("Klassisch", "Künstler, Titel und Jahr raten", !vm.hitster, Modifier.weight(1f), { vm.hitster = false }) {
-                Vinyl(spinning = !vm.hitster, labelColor = Brand.Sun, modifier = Modifier.size(40.dp))
+            val classic = vm.mode == Mode.CLASSIC
+            ModeCard("Klassisch", "Künstler, Titel und Jahr raten", classic, Modifier.weight(1f), { vm.mode = Mode.CLASSIC }) {
+                Vinyl(spinning = classic, labelColor = Brand.Sun, modifier = Modifier.size(40.dp))
             }
-            ModeCard("Hitster", "Songs in die eigene Zeitleiste legen", vm.hitster, Modifier.weight(1f), { vm.hitster = true }) {
+            ModeCard("Hitster", "Songs in die eigene Zeitleiste legen", vm.hitster, Modifier.weight(1f), { vm.mode = Mode.HITSTER }) {
                 TimelineGlyph()
             }
+        }
+        ModeCard("Buzzer", "Alle raten gleichzeitig – wer zuerst drückt, antwortet", vm.buzzer, Modifier, { vm.mode = Mode.BUZZER }) {
+            Avatar("!", Brand.Coral, 40.dp)
         }
     }
 
@@ -395,12 +401,17 @@ private fun PlaylistTile(
 
 @Composable
 private fun Turn(vm: GameViewModel) {
-    val color = playerColor(vm.turn)
+    val who = vm.answering
+    val color = who?.let(::playerColor) ?: Brand.Coral
     val cards = if (vm.hitster) vm.timelines[vm.turn] else emptyList()
     val timed = vm.countdown > 0 && vm.song != null
     val warn = timed && vm.remaining <= 5
 
-    PlayerHeader(initial(vm, vm.turn), vm.name(vm.turn), color, Modifier.enter(0))
+    if (who != null) {
+        PlayerHeader(initial(vm, who), vm.name(who), color, Modifier.enter(0), if (vm.buzzer) "ANTWORTET" else "AM ZUG")
+    } else {
+        Text("Wer weiß es?", Modifier.enter(0), style = MaterialTheme.typography.headlineLarge, color = color)
+    }
 
     Vinyl(
         spinning = vm.playing,
@@ -433,12 +444,48 @@ private fun Turn(vm: GameViewModel) {
         Text(
             when {
                 vm.song == null -> "Song wird geladen…"
+                vm.buzzer && who == null -> "Erkannt? Schnell auf deinen Namen drücken!"
+                vm.buzzer -> "Künstler, Titel und Jahr sagen!"
                 !vm.hitster -> "Künstler, Titel und Jahr raten!"
                 cards.isEmpty() -> "Erste Karte – sie kommt sicher in deine Zeitleiste."
                 else -> "Wo gehört der Song in deine Zeitleiste?"
             },
             style = MaterialTheme.typography.titleMedium,
         )
+    }
+
+    if (vm.buzzer && who == null) {
+        val haptic = LocalHapticFeedback.current
+        FlowRow(
+            Modifier.enter(3),
+            maxItemsInEachRow = 2,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            vm.scores.indices.forEach { i ->
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(72.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(playerColor(i))
+                        .clickable(enabled = vm.song != null, role = Role.Button) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            vm.buzz(i)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        vm.name(i),
+                        color = Brand.Night,
+                        fontWeight = FontWeight.Black,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
     }
 
     BigButton(
@@ -448,7 +495,7 @@ private fun Turn(vm: GameViewModel) {
         enabled = vm.song != null && (cards.isEmpty() || vm.slot != null),
     )
     Row(Modifier.enter(4), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        SoftButton("↺  Nochmal hören", vm::replay, Modifier.weight(1f), enabled = vm.song != null)
+        SoftButton("↺  Nochmal hören", vm::replay, Modifier.weight(1f), enabled = vm.song != null && !vm.buzzed)
         SoftButton("Anderer Song  ›", vm::skip, Modifier.weight(1f))
     }
 
@@ -464,7 +511,7 @@ private fun Turn(vm: GameViewModel) {
 }
 
 @Composable
-private fun PlayerHeader(letter: String, name: String, color: Color, modifier: Modifier) {
+private fun PlayerHeader(letter: String, name: String, color: Color, modifier: Modifier, label: String) {
     Row(
         modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -472,7 +519,7 @@ private fun PlayerHeader(letter: String, name: String, color: Color, modifier: M
     ) {
         Avatar(letter, color, 56.dp, ring = true)
         Column {
-            Text("AM ZUG", style = MaterialTheme.typography.labelLarge, color = Brand.Muted, letterSpacing = 2.sp)
+            Text(label, style = MaterialTheme.typography.labelLarge, color = Brand.Muted, letterSpacing = 2.sp)
             Text(name, style = MaterialTheme.typography.headlineLarge, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -546,7 +593,7 @@ private fun TimelineCard(card: Card, color: Color, onClick: (() -> Unit)? = null
 @Composable
 private fun Reveal(vm: GameViewModel) {
     val song = vm.song ?: return
-    val color = playerColor(vm.turn)
+    val color = vm.answering?.let(::playerColor) ?: Brand.Coral
     FlipCover(song, vm, color)
     Text(
         song.title,
@@ -561,7 +608,14 @@ private fun Reveal(vm: GameViewModel) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        if (vm.hitster) HitsterResult(vm) else ClassicScoring(vm, song, color)
+        when {
+            vm.hitster -> HitsterResult(vm)
+            vm.answering != null -> ClassicScoring(vm, song, color)
+            else -> {
+                Text("Niemand hat gedrückt.", style = MaterialTheme.typography.titleMedium, color = Brand.Muted)
+                BigButton("Weiter", { vm.score(0) })
+            }
+        }
     }
     Scoreboard(vm, Modifier.enter(5))
 }
@@ -791,11 +845,11 @@ private fun Scoreboard(vm: GameViewModel, modifier: Modifier = Modifier) {
                 label = "fill",
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Avatar(initial(vm, i), color, 36.dp, ring = i == vm.turn && vm.screen != Screen.END)
+                Avatar(initial(vm, i), color, 36.dp, ring = i == vm.answering && vm.screen != Screen.END)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         vm.name(i) + if (score > 0 && score == best) "  👑" else "",
-                        fontWeight = if (i == vm.turn) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = if (i == vm.answering) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

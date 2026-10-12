@@ -35,7 +35,7 @@ fun synth(notes: List<Note>, volume: Double = 0.5): ShortArray {
 
 // Kurze Soundeffekte, komplett im Code erzeugt - keine Audiodateien, keine Lizenzfragen.
 class Sfx {
-    enum class Sound { TICK, RIGHT, WRONG, TIME_UP, WIN }
+    enum class Sound { TICK, RIGHT, WRONG, TIME_UP, WIN, BUZZ }
 
     private val tracks = mutableMapOf<Sound, AudioTrack>()
 
@@ -67,6 +67,8 @@ class Sfx {
             Note(523.3, 0.0, 0.25), Note(659.3, 0.12, 0.25), Note(784.0, 0.24, 0.25),
             Note(1046.5, 0.36, 0.9), Note(784.0, 0.36, 0.9), Note(659.3, 0.36, 0.9),
         )
+        // A5-D6, kurzes Quizshow-"Ding-Dong" beim Buzzern
+        Sound.BUZZ -> listOf(Note(880.0, 0.0, 0.14, square = true), Note(1174.7, 0.11, 0.3, square = true))
     }
 
     private fun build(pcm: ShortArray) = AudioTrack.Builder()

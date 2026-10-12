@@ -93,6 +93,9 @@ class FoundPlaylist(val id: Long, val title: String, val tracks: Int, val owner:
 
 enum class Screen { SETUP, TURN, REVEAL, END }
 
+// Buzzer: wie Klassisch, aber alle raten gleichzeitig und wer zuerst drueckt, antwortet.
+enum class Mode { CLASSIC, HITSTER, BUZZER }
+
 class GameViewModel(app: Application) : AndroidViewModel(app) {
     var screen by mutableStateOf(Screen.SETUP)
         private set
@@ -111,13 +114,20 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     // Laeuft die Hoerprobe gerade hoerbar? Steuert die drehende Schallplatte und den Equalizer.
     var playing by mutableStateOf(false)
         private set
+    var mode by mutableStateOf(Mode.CLASSIC)
     // Hitster-Modus: jeder baut eine Zeitleiste; Punkte = Anzahl Karten.
-    var hitster by mutableStateOf(false)
+    val hitster get() = mode == Mode.HITSTER
+    val buzzer get() = mode == Mode.BUZZER
+    // Hat beim Buzzer-Modus schon jemand gedrueckt? Dann steht er in turn.
+    var buzzed by mutableStateOf(false)
+        private set
     val timelines = mutableStateListOf<List<Card>>()
     var slot by mutableStateOf<Int?>(null)
     val scores = mutableStateListOf<Int>()
     var turn by mutableStateOf(0)
         private set
+    // Wer gerade raet: der Spieler am Zug, beim Buzzer erst nach dem Druecken. null = noch niemand.
+    val answering get() = if (buzzer && !buzzed) null else turn
     // Alle gewerteten Songs dieses Spiels, fuer die Liste am Ende.
     val history = mutableStateListOf<Card>()
     // Nimmt das letzte Werten zurueck (falsch abgehakt). Gilt nur bis zum naechsten Aufloesen.
@@ -169,7 +179,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         playlist = settings.getInt("playlist", 0).coerceIn(0, playlists.lastIndex)
         target = settings.getInt("target", target)
         countdown = settings.getInt("countdown", countdown)
-        hitster = settings.getBoolean("hitster", hitster)
+        // "hitster": Einstellung von vor dem Buzzer-Modus
+        mode = Mode.valueOf(settings.getString("mode", null) ?: if (settings.getBoolean("hitster", false)) "HITSTER" else "CLASSIC")
         sounds = settings.getBoolean("sounds", sounds)
         clip = settings.getInt("clip", clip)
         // Laufendes Spiel fortsetzen (z.B. nachdem Android die App im Hintergrund beendet hat).
@@ -226,7 +237,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             .putInt("playlist", playlist)
             .putInt("target", target)
             .putInt("countdown", countdown)
-            .putBoolean("hitster", hitster)
+            .putString("mode", mode.name)
             .putBoolean("sounds", sounds)
             .putInt("clip", clip)
             .apply()
@@ -423,6 +434,16 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun skip() = launchJob { loadSong() }
 
+    // Buzzer: Musik und Countdown stoppen, Spieler i antwortet.
+    fun buzz(i: Int) {
+        if (buzzed) return
+        turn = i
+        buzzed = true
+        timer?.cancel()
+        stopMusic()
+        sound(Sfx.Sound.BUZZ)
+    }
+
     // null, solange das Jahr noch gesucht wird. Leere Zeitleiste: erste Karte ist immer richtig.
     // Kein Platz gewaehlt (Countdown abgelaufen) = falsch.
     val placedRight: Boolean?
@@ -447,10 +468,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 scores[owner]++
             }
         }
-        scores[turn] += points
-        turn = (turn + 1) % scores.size
-        // Ziel erst am Rundenende pruefen, damit alle gleich oft dran waren.
-        if (target > 0 && turn == 0 && scores.any { it >= target }) {
+        answering?.let { scores[it] += points }
+        if (!buzzer) turn = (turn + 1) % scores.size
+        // Ziel erst am Rundenende pruefen, damit alle gleich oft dran waren. Beim Buzzer gibt es keine Runden.
+        if (target > 0 && (buzzer || turn == 0) && scores.any { it >= target }) {
             end()
         } else {
             saveGame()
@@ -466,6 +487,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val oldTimelines = timelines.toList()
         val oldHistory = history.toList()
         val oldTurn = turn
+        val oldBuzzed = buzzed
         val oldSong = song
         val oldCover = cover
         val oldYear = year
@@ -482,6 +504,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             history.clear()
             history += oldHistory
             turn = oldTurn
+            buzzed = oldBuzzed
             song = oldSong
             cover = oldCover
             year = oldYear
@@ -542,6 +565,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         cover = null
         year = null
         slot = null
+        buzzed = false
         // Hoerprobe immer frisch holen: Deezer-Preview-Links laufen nach ein paar Minuten ab.
         val t = nextTrack()
         if (t.optString("preview").isEmpty()) throw IOException("Kein Hörbeispiel - nimm einen anderen Song")

@@ -15,6 +15,16 @@ gradlew assembleDebug
 
 Die APK liegt danach unter `app/build/outputs/apk/debug/app-debug.apk`.
 
+Ohne Android Studio: GitHub baut bei jedem Push auf `main` eine APK. Auf GitHub unter **Actions** den
+letzten Lauf öffnen und unten bei "Artifacts" `SongQuiz-debug` herunterladen.
+
+Damit diese APK sich über eine lokal gebaute installieren lässt (gleiche Signatur, Einstellungen bleiben),
+einmal den lokalen Debug-Schlüssel als Secret hinterlegen (PowerShell, mit installierter `gh`-CLI):
+
+```
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\.android\debug.keystore")) | gh secret set DEBUG_KEYSTORE
+```
+
 Ohne Firebase läuft das Spiel schon. Das Jahr kommt dann aber nur von Deezer und ist bei
 Remastern/Best-of-Alben oft falsch. In dem Fall zeigt die App einen Hinweis an.
 
