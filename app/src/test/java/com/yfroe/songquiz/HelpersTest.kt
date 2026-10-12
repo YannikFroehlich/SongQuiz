@@ -40,6 +40,13 @@ class HelpersTest {
     }
 
     @Test
+    fun freshFirst() {
+        // 5 und 2 wurden gespielt, 5 ist laenger her als 2
+        assertEquals(listOf(4L, 1L, 3L, 5L, 2L), freshFirst(listOf(4L, 5L, 1L, 2L, 3L), listOf(9L, 5L, 2L)))
+        assertEquals(listOf(3L, 1L), freshFirst(listOf(3L, 1L), emptyList()))
+    }
+
+    @Test
     fun playlistIdIn() {
         assertEquals(867825522L, playlistIdIn("https://www.deezer.com/de/playlist/867825522?utm_source=x"))
         assertEquals(867825522L, playlistIdIn("Hör dir das an: https://www.deezer.com/playlist/867825522"))

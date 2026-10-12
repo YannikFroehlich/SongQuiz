@@ -60,6 +60,13 @@ fun playlistIdIn(text: String) =
 fun fitsSlot(years: List<Int>, slot: Int, year: Int) =
     (slot == 0 || years[slot - 1] <= year) && (slot == years.size || year <= years[slot])
 
+// Ungespielte Songs zuerst (Reihenfolge bleibt wie gemischt), danach gespielte - am laengsten her zuerst.
+// played ist aelteste zuerst sortiert.
+fun freshFirst(shuffled: List<Long>, played: List<Long>): List<Long> {
+    val age = played.withIndex().associate { (i, id) -> id to i }
+    return shuffled.sortedBy { age[it] ?: -1 }
+}
+
 class Song(val id: Long, val artist: String, val title: String, val preview: String, val deezerYear: Int?)
 
 class Card(val year: Int, val title: String, val artist: String)
@@ -112,6 +119,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     // "_mb": neuer Cache, damit alte reine Gemini-Jahre nicht ueber MusicBrainz gewinnen.
     private val years = app.getSharedPreferences("years_mb", Context.MODE_PRIVATE)
     private val settings = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    // Zuletzt gespielte Songs, aelteste zuerst - damit ein neues Spiel erst frische Songs bringt.
+    private val played = LinkedHashSet(settings.getString("played", "")!!.split(',').mapNotNull { it.toLongOrNull() })
 
     init {
         playlists += PLAYLISTS
@@ -120,6 +129,33 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             val p = saved.getJSONObject(i)
             playlists += p.getString("title") to listOf(p.getLong("id"))
         }
+        // Einstellungen vom letzten Spielstart
+        val savedNames = JSONArray(settings.getString("names", "[]"))
+        if (savedNames.length() > 0) {
+            names.clear()
+            for (i in 0 until savedNames.length()) names += savedNames.getString(i)
+        }
+        playlist = settings.getInt("playlist", 0).coerceIn(0, playlists.lastIndex)
+        target = settings.getInt("target", target)
+        countdown = settings.getInt("countdown", countdown)
+        hitster = settings.getBoolean("hitster", hitster)
+    }
+
+    private fun saveSettings() {
+        settings.edit()
+            .putString("names", JSONArray(names.toList()).toString())
+            .putInt("playlist", playlist)
+            .putInt("target", target)
+            .putInt("countdown", countdown)
+            .putBoolean("hitster", hitster)
+            .apply()
+    }
+
+    private fun markPlayed(id: Long) {
+        played.remove(id)
+        played.add(id)
+        while (played.size > 1000) played.remove(played.first())
+        settings.edit().putString("played", played.joinToString(",")).apply()
     }
 
     private val gemini by lazy {
@@ -134,6 +170,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun name(i: Int) = names[i].ifBlank { "Spieler ${i + 1}" }
 
     fun start() {
+        saveSettings()
         busy = true
         launchJob {
             try {
@@ -143,7 +180,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     (0 until data.length()).map { data.getJSONObject(it) }
                         .filter { it.optBoolean("readable") && it.optString("preview").isNotEmpty() }
                         .map { it.getLong("id") }
-                }.distinct().shuffled().toMutableList()
+                }.distinct().shuffled().let { freshFirst(it, played.toList()) }.toMutableList()
                 check(deck.isNotEmpty()) { "Keine abspielbaren Songs gefunden" }
                 pos = 0
                 scores.clear()
@@ -315,6 +352,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
         // Hoerprobe immer frisch holen: Deezer-Preview-Links laufen nach ein paar Minuten ab.
         val t = getJson("https://api.deezer.com/track/${deck[pos++]}")
+        markPlayed(t.getLong("id"))
         if (t.optString("preview").isEmpty()) throw IOException("Kein Hörbeispiel - nimm einen anderen Song")
         val s = Song(
             id = t.getLong("id"),
