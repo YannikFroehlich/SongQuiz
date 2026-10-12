@@ -82,6 +82,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var playlist by mutableStateOf(0)
     var target by mutableStateOf(10) // 0 = ohne Punkteziel
     var countdown by mutableStateOf(30) // Sekunden zum Raten, 0 = aus
+    var sounds by mutableStateOf(true)
     var remaining by mutableStateOf(0)
         private set
     // Laeuft die Hoerprobe gerade hoerbar? Steuert die drehende Schallplatte und den Equalizer.
@@ -139,6 +140,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         target = settings.getInt("target", target)
         countdown = settings.getInt("countdown", countdown)
         hitster = settings.getBoolean("hitster", hitster)
+        sounds = settings.getBoolean("sounds", sounds)
     }
 
     private fun saveSettings() {
@@ -148,6 +150,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             .putInt("target", target)
             .putInt("countdown", countdown)
             .putBoolean("hitster", hitster)
+            .putBoolean("sounds", sounds)
             .apply()
     }
 
@@ -253,8 +256,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         timer = viewModelScope.launch {
             while (remaining > 0) {
                 delay(1000)
-                if (!background) remaining--
+                if (!background) {
+                    remaining--
+                    if (remaining in 1..5) sound(Sfx.Sound.TICK)
+                }
             }
+            sound(Sfx.Sound.TIME_UP)
             reveal()
         }
     }
@@ -316,6 +323,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         job?.cancel()
         timer?.cancel()
         stopMusic()
+        sound(Sfx.Sound.WIN)
         screen = Screen.END
     }
 
@@ -323,7 +331,16 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         screen = Screen.SETUP
     }
 
-    override fun onCleared() = stopMusic()
+    private val sfx = Sfx()
+
+    fun sound(s: Sfx.Sound) {
+        if (sounds) sfx.play(s)
+    }
+
+    override fun onCleared() {
+        stopMusic()
+        sfx.release()
+    }
 
     private fun launchJob(block: suspend () -> Unit) {
         job?.cancel()

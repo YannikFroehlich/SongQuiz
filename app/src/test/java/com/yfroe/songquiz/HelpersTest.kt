@@ -47,6 +47,15 @@ class HelpersTest {
     }
 
     @Test
+    fun synth() {
+        // Laenge = spaetestes Notenende, Pegel auf volume normiert und ohne Uebersteuern
+        val pcm = synth(listOf(Note(440.0, 0.0, 0.1), Note(880.0, 0.05, 0.1), Note(110.0, 0.0, 0.1, square = true)), volume = 0.5)
+        assertEquals((0.15 * 44100).toInt(), pcm.size)
+        val peak = pcm.maxOf { kotlin.math.abs(it.toInt()) }
+        assertEquals(Short.MAX_VALUE / 2.0, peak.toDouble(), 2.0)
+    }
+
+    @Test
     fun playlistIdIn() {
         assertEquals(867825522L, playlistIdIn("https://www.deezer.com/de/playlist/867825522?utm_source=x"))
         assertEquals(867825522L, playlistIdIn("Hör dir das an: https://www.deezer.com/playlist/867825522"))

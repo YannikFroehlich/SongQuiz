@@ -252,6 +252,11 @@ private fun Setup(vm: GameViewModel) {
         Choices(listOf("Aus" to 0, "15 s" to 15, "30 s" to 30, "45 s" to 45, "60 s" to 60), vm.countdown) { vm.countdown = it }
         Text(if (vm.hitster) "Karten zum Sieg" else "Punkte zum Sieg", style = MaterialTheme.typography.titleSmall)
         Choices(listOf("5" to 5, "10" to 10, "15" to 15, "20" to 20, "Endlos" to 0), vm.target) { vm.target = it }
+        Text("Soundeffekte", style = MaterialTheme.typography.titleSmall)
+        Choices(listOf("An" to true, "Aus" to false), vm.sounds) {
+            vm.sounds = it
+            vm.sound(Sfx.Sound.RIGHT) // Hoerprobe beim Einschalten
+        }
     }
 
     BigButton(if (vm.busy) "Lädt…" else "Spiel starten", vm::start, Modifier.enter(5), enabled = !vm.busy)
@@ -633,7 +638,10 @@ private fun ClassicScoring(vm: GameViewModel, song: Song, color: Color) {
         }
     }
     val points = listOf(artistOk, titleOk, yearOk, yearExact).count { it }
-    BigButton("Weiter  +$points", { vm.score(points) })
+    BigButton("Weiter  +$points", {
+        vm.sound(if (points > 0) Sfx.Sound.RIGHT else Sfx.Sound.WRONG)
+        vm.score(points)
+    })
 }
 
 @Composable
@@ -650,7 +658,10 @@ private fun HitsterResult(vm: GameViewModel) {
     val right = vm.placedRight
     val haptic = LocalHapticFeedback.current
     LaunchedEffect(right) {
-        if (right != null) haptic.performHapticFeedback(if (right) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
+        if (right != null) {
+            haptic.performHapticFeedback(if (right) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
+            vm.sound(if (right) Sfx.Sound.RIGHT else Sfx.Sound.WRONG)
+        }
     }
     AnimatedContent(
         targetState = right,
