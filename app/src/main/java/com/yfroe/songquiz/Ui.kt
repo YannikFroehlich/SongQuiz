@@ -1,5 +1,6 @@
 package com.yfroe.songquiz
 
+import android.content.res.Configuration
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -68,6 +70,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -476,6 +482,43 @@ fun Confetti(modifier: Modifier = Modifier) {
             val x = p.x * size.width + sin(progress * 2 * PI.toFloat() * p.wobble) * 24.dp.toPx()
             rotate(progress * 360f * p.spin * 3, Offset(x, y)) {
                 drawRect(p.color, Offset(x - p.w.dp.toPx() / 2, y - p.h.dp.toPx() / 2), Size(p.w.dp.toPx(), p.h.dp.toPx()))
+            }
+        }
+    }
+}
+
+// Querformat, z.B. wenn das Handy auf den Fernseher gespiegelt wird.
+@Composable
+fun isLandscape() = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+private const val PANE_BREAK = "paneBreak"
+
+// Trennstelle fuer Panes: im Querformat beginnt hier die rechte Spalte.
+@Composable
+fun PaneBreak() = Spacer(Modifier.layoutId(PANE_BREAK))
+
+// Hochformat: alles untereinander, mittig, mit Abstand - wie eine Column. Querformat: alles vor PaneBreak() in die
+// linke Spalte, alles danach in die rechte, damit der breite Bildschirm genutzt wird. Gescrollt wird das Ganze.
+@Composable
+fun Panes(modifier: Modifier = Modifier, gap: Dp = 18.dp, content: @Composable () -> Unit) {
+    val landscape = isLandscape()
+    Layout(content, modifier) { measurables, constraints ->
+        val space = gap.roundToPx()
+        val split = measurables.indexOfFirst { it.layoutId == PANE_BREAK }
+        val twoColumns = landscape && split >= 0
+        val width = if (twoColumns) (constraints.maxWidth - 2 * space) / 2 else constraints.maxWidth
+        val items = measurables.mapIndexedNotNull { i, m ->
+            if (i == split) null else (if (twoColumns && i > split) 1 else 0) to m.measure(Constraints(maxWidth = width))
+        }
+        val columns = (0..1).map { c -> items.filter { it.first == c }.map { it.second } }
+        val height = columns.maxOf { col -> col.sumOf { it.height } + space * (col.size - 1).coerceAtLeast(0) }
+        layout(constraints.maxWidth, maxOf(height, constraints.minHeight)) {
+            columns.forEachIndexed { c, col ->
+                var y = 0
+                col.forEach {
+                    it.placeRelative(c * (width + 2 * space) + (width - it.width) / 2, y)
+                    y += it.height + space
+                }
             }
         }
     }

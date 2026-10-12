@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -120,7 +121,8 @@ class MainActivity : ComponentActivity() {
                         },
                         label = "screen",
                     ) { screen ->
-                        Column(
+                        // Hochformat untereinander, Querformat in zwei Spalten (Trennung per PaneBreak in den Bildschirmen).
+                        Panes(
                             Modifier
                                 .fillMaxSize()
                                 // Im Spiel bleibt das Display an, auch wenn lange niemand tippt.
@@ -130,8 +132,6 @@ class MainActivity : ComponentActivity() {
                                 .verticalScroll(rememberScrollState())
                                 .safeDrawingPadding()
                                 .padding(horizontal = 20.dp, vertical = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(18.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             when (screen) {
                                 Screen.SETUP -> Setup(vm)
@@ -284,6 +284,7 @@ private fun Setup(vm: GameViewModel) {
         }
     }
 
+    PaneBreak()
     Section("Playlist", Modifier.enter(3)) {
         FlowRow(
             maxItemsInEachRow = 2,
@@ -480,7 +481,9 @@ private fun Turn(vm: GameViewModel) {
         Text("Wer weiß es?", Modifier.enter(0), style = MaterialTheme.typography.headlineLarge, color = color)
     }
 
-    Box(Modifier.fillMaxWidth(0.8f).enter(1), contentAlignment = Alignment.Center) {
+    // Im Querformat kleiner, damit Platte und Countdown ohne Scrollen auf den Bildschirm passen.
+    val vinylSize = if (isLandscape()) Modifier.widthIn(max = 220.dp) else Modifier
+    Box(Modifier.fillMaxWidth(0.8f).then(vinylSize).enter(1), contentAlignment = Alignment.Center) {
         Vinyl(
             spinning = vm.playing,
             labelColor = color,
@@ -528,6 +531,7 @@ private fun Turn(vm: GameViewModel) {
         }
     }
 
+    PaneBreak()
     Row(
         Modifier.enter(2),
         verticalAlignment = Alignment.CenterVertically,
@@ -585,6 +589,21 @@ private fun Turn(vm: GameViewModel) {
         }
     }
 
+    // Klassisch: Jahr vorher eintippen, dann wertet die App das Jahr beim Aufloesen selbst.
+    if (vm.mode == Mode.CLASSIC && live) {
+        val keyboard = LocalSoftwareKeyboardController.current
+        OutlinedTextField(
+            value = vm.guess,
+            onValueChange = { vm.guess = it.filter(Char::isDigit).take(4) },
+            modifier = Modifier.fillMaxWidth().enter(3),
+            label = { Text("Jahr eintippen (optional)") },
+            singleLine = true,
+            shape = RoundedCornerShape(18.dp),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }),
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = color, unfocusedBorderColor = Brand.Line),
+        )
+    }
     BigButton(
         "Auflösen",
         vm::reveal,
@@ -755,6 +774,7 @@ private fun Reveal(vm: GameViewModel) {
     )
     Text(song.artist, Modifier.enter(2), style = MaterialTheme.typography.titleLarge, color = Brand.Muted, textAlign = TextAlign.Center)
     YearDisplay(vm, song, Modifier.enter(3))
+    PaneBreak()
     Column(
         Modifier.fillMaxWidth().enter(4),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -782,7 +802,7 @@ private fun FlipCover(song: Song, vm: GameViewModel, color: Color) {
     }
     Box(
         Modifier
-            .size(240.dp)
+            .size(if (isLandscape()) 180.dp else 240.dp)
             .graphicsLayer {
                 rotationY = flip.value
                 cameraDistance = 14f * density
@@ -867,8 +887,18 @@ private fun ClassicScoring(vm: GameViewModel, song: Song, color: Color) {
     var titleOk by remember(song) { mutableStateOf(false) }
     var yearOk by remember(song) { mutableStateOf(false) }
     var yearExact by remember(song) { mutableStateOf(false) }
+    // Eingetipptes Jahr selbst werten - neu, sobald das Jahr gefunden oder korrigiert ist. Abhaken geht trotzdem.
+    val guess = vm.guess.toIntOrNull()
+    LaunchedEffect(vm.year) {
+        val y = vm.year
+        if (guess != null && y != null) {
+            yearOk = kotlin.math.abs(guess - y) <= 1
+            yearExact = guess == y
+        }
+    }
 
     Text("Was hat ${vm.name(vm.turn)} erraten?", style = MaterialTheme.typography.titleMedium)
+    if (guess != null) Text("Getippt: $guess", color = Brand.Muted)
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1043,6 +1073,7 @@ private fun End(vm: GameViewModel) {
         textAlign = TextAlign.Center,
     )
     Podium(order.take(3), vm)
+    PaneBreak()
     order.drop(3).forEachIndexed { k, i ->
         Row(
             Modifier
@@ -1164,6 +1195,7 @@ private fun StatsScreen(vm: GameViewModel) {
             dismissButton = { TextButton({ deleting = null }) { Text("Abbrechen") } },
         )
     }
+    PaneBreak()
     val best = bestByDecade(vm.stats)
     Section("Wer kennt welches Jahrzehnt?", Modifier.enter(2)) {
         if (best.isEmpty()) {

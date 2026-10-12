@@ -276,6 +276,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     val out = mutableStateListOf<Int>()
     // Klassisch: Tipp mit den Anfangsbuchstaben genommen, kostet 1 Punkt
     var hint by mutableStateOf(false)
+    // Klassisch: vor dem Aufloesen eingetipptes Jahr; dann wertet die App "Jahr ±1" und "exakt" selbst
+    var guess by mutableStateOf("")
     // Hitster: Karte fuer 3 Tokens gekauft, sie liegt automatisch richtig
     var bought by mutableStateOf(false)
         private set
@@ -696,6 +698,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val oldGame = game
         val oldBuzzed = buzzed
         val oldHint = hint
+        val oldGuess = guess
         val oldBought = bought
         val oldChallenges = challenges.toMap()
         val oldStats = stats
@@ -712,6 +715,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             intro = 0 // falls der naechste Song gerade im 3-2-1 war
             buzzed = oldBuzzed
             hint = oldHint
+            guess = oldGuess
             bought = oldBought
             challenges.clear()
             challenges += oldChallenges
@@ -794,6 +798,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         buzzed = false
         out.clear()
         hint = false
+        guess = ""
         bought = false
         challenges.clear()
         // Hoerprobe immer frisch holen: Deezer-Preview-Links laufen nach ein paar Minuten ab.
