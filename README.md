@@ -8,14 +8,16 @@ herum. Für Teams einfach Teamnamen statt Spielernamen eintragen.
 - **Klassisch:** Der Spieler am Zug rät Künstler, Titel und Jahr. Nach "Auflösen" wird abgehakt, was
   richtig war: je 1 Punkt, Jahr exakt +1 Bonus. Ein Tipp zeigt die Anfangsbuchstaben und kostet 1 Punkt.
 - **Hitster:** Jeder baut eine Zeitleiste und legt den Song an die passende Stelle. Start mit einer
-  offenen Karte und 2 Tokens. Titel und Künstler genannt = +1 Token (max. 5). Liegt jemand falsch,
-  kann ein anderer die Karte für 1 Token klauen. Für 3 Tokens gibt es die Karte ohne Raten.
+  offenen Karte und 2 Tokens. Titel und Künstler genannt = +1 Token (max. 5). Vor dem Auflösen darf
+  jeder andere für 1 Token einen anderen Platz wählen und klauen: Liegt der Spieler am Zug falsch und
+  der Klauer richtig, bekommt der Klauer die Karte. Für 3 Tokens gibt es die Karte ohne Raten.
 - **Buzzer:** Alle raten gleichzeitig, wer zuerst auf seinen Namen drückt, antwortet. Wer es doch
   nicht weiß, ist für den Song raus, und die anderen dürfen nochmal.
 
 Außerdem: Countdown, kurze Hörprobe an zufälliger Stelle (10 s oder 5 s), Playlists suchen oder per
-Deezer-Link hinzufügen, letzten Zug rückgängig machen, Songliste und Ergebnis zum Teilen am Ende. Ein
-laufendes Spiel wird gespeichert und beim nächsten Start fortgesetzt.
+Deezer-Link hinzufügen, letzten Zug rückgängig machen, Songliste und Ergebnis zum Teilen am Ende,
+Statistik über alle Spiele (Siege und wer welches Jahrzehnt am besten kennt). Ein laufendes Spiel wird
+gespeichert und beim nächsten Start fortgesetzt.
 
 Alles kostenlos: Deezer-API ohne Key, MusicBrainz ohne Key, Gemini über den Gratis-Tarif von Firebase AI Logic.
 

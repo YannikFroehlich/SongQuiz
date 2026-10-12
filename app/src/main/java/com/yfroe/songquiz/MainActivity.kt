@@ -105,7 +105,8 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             SongQuizTheme {
-                val who = vm.answering.takeIf { vm.screen != Screen.SETUP && vm.scores.isNotEmpty() }
+                val inGame = vm.screen != Screen.SETUP && vm.screen != Screen.STATS
+                val who = vm.answering.takeIf { inGame && vm.scores.isNotEmpty() }
                 val accent = who?.let(::playerColor) ?: Brand.Coral
                 AnimatedBackground(accent) {
                     AnimatedContent(
@@ -119,7 +120,7 @@ class MainActivity : ComponentActivity() {
                             Modifier
                                 .fillMaxSize()
                                 // Im Spiel bleibt das Display an, auch wenn lange niemand tippt.
-                                .then(if (screen == Screen.SETUP) Modifier else Modifier.keepScreenOn())
+                                .then(if (inGame) Modifier.keepScreenOn() else Modifier)
                                 .verticalScroll(rememberScrollState())
                                 .safeDrawingPadding()
                                 .padding(horizontal = 20.dp, vertical = 16.dp),
@@ -131,6 +132,7 @@ class MainActivity : ComponentActivity() {
                                 Screen.TURN -> Turn(vm)
                                 Screen.REVEAL -> Reveal(vm)
                                 Screen.END -> End(vm)
+                                Screen.STATS -> StatsScreen(vm)
                             }
                             vm.errorText?.let { ErrorBanner(it) }
                         }
@@ -317,6 +319,7 @@ private fun Setup(vm: GameViewModel) {
     }
 
     BigButton(if (vm.busy) "Lädt…" else "Spiel starten", vm::start, Modifier.enter(5), enabled = !vm.busy)
+    if (vm.stats.isNotEmpty()) SoftButton("Statistik", vm::showStats, Modifier.fillMaxWidth().enter(5))
 }
 
 @Composable
@@ -540,9 +543,42 @@ private fun Turn(vm: GameViewModel) {
     }
 
     if (cards.isNotEmpty()) {
+        // Klauen wie im Original: nachdem der Spieler am Zug gelegt hat, Namen tippen und dann einen anderen Platz.
+        var challenger by remember(vm.song) { mutableStateOf<Int?>(null) }
+        val candidates = vm.scores.indices.filter { it != vm.turn && vm.tokens[it] > 0 }
+        if (vm.slot != null && candidates.isNotEmpty()) {
+            Section("Klauen · 1 Token", Modifier.enter(5)) {
+                Text(
+                    challenger?.let { "${vm.name(it)}: Platz in der Zeitleiste antippen" }
+                        ?: "Gehört der Song woanders hin? Namen tippen, dann den Platz. Kostet auch bei falschem Platz.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Brand.Muted,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    candidates.forEach { i ->
+                        ToggleChip(vm.name(i), challenger == i || i in vm.challenges, playerColor(i)) {
+                            when {
+                                challenger == i -> challenger = null
+                                i in vm.challenges -> vm.challenges.remove(i)
+                                else -> challenger = i
+                            }
+                        }
+                    }
+                }
+            }
+        }
         Section("Zeitleiste von ${vm.name(vm.turn)}", Modifier.enter(5)) {
             for (i in 0..cards.size) {
-                SlotButton(slotLabel(cards, i), vm.slot == i, color) { vm.slot = i }
+                val stealers = vm.challenges.filterValues { it == i }.keys.joinToString("") { "  · Klau: ${vm.name(it)}" }
+                SlotButton(slotLabel(cards, i) + stealers, vm.slot == i, color) {
+                    val c = challenger
+                    if (c != null) {
+                        vm.challenge(c, i)
+                        challenger = null
+                    } else {
+                        vm.slot = i
+                    }
+                }
                 if (i < cards.size) TimelineCard(cards[i], color)
             }
         }
@@ -819,28 +855,18 @@ private fun HitsterResult(vm: GameViewModel) {
     var named by remember(vm.song) { mutableStateOf(false) }
     // Gekauft heisst nicht geraten, also auch kein Token fuers Nennen.
     if (!vm.bought) ToggleChip("+1 Token: Titel & Künstler", named, playerColor(vm.turn)) { named = !named }
-    var thief by remember(vm.song) { mutableStateOf<Int?>(null) }
-    // Klauen kostet 1 Token, also nur wer noch einen hat.
-    val thieves = vm.scores.indices.filter { it != vm.turn && vm.tokens[it] > 0 }
-    if (right == false && thieves.isNotEmpty()) {
+    val thief = vm.thief
+    if (vm.challenges.isNotEmpty() && right != null) {
         Text(
-            "Wer vorher laut den richtigen Platz angesagt hat, klaut die Karte für 1 Token:",
-            style = MaterialTheme.typography.titleSmall,
+            if (thief != null) "${vm.name(thief)} klaut die Karte!" else "Klauen gescheitert – der Token ist weg.",
+            style = MaterialTheme.typography.titleMedium,
+            color = thief?.let(::playerColor) ?: Brand.Muted,
             textAlign = TextAlign.Center,
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            thieves.forEach { i ->
-                ToggleChip(vm.name(i), thief == i, playerColor(i)) { thief = if (thief == i) null else i }
-            }
-        }
     }
-    val stolenBy = thief.takeIf { right == false }
     BigButton(
-        if (stolenBy != null) "Karte an ${vm.name(stolenBy)}" else "Weiter",
-        { vm.placeCard(stolenBy, named) },
+        if (thief != null) "Karte an ${vm.name(thief)}" else "Weiter",
+        { vm.placeCard(named) },
         enabled = right != null,
     )
 }
@@ -1027,6 +1053,48 @@ private fun Podium(top: List<Int>, vm: GameViewModel) {
             }
         }
     }
+}
+
+// ---------- Statistik ----------
+
+// 1980 -> "80er", 2010 -> "2010er"
+private fun decadeLabel(d: Int) = if (d < 2000) "${d % 100}er" else "${d}er"
+
+@Composable
+private fun StatsScreen(vm: GameViewModel) {
+    Text("Statistik", Modifier.enter(0), style = MaterialTheme.typography.headlineLarge)
+    Section("Bestenliste", Modifier.enter(1)) {
+        vm.stats.entries.sortedWith(compareByDescending<Map.Entry<String, Stats>> { it.value.wins }.thenBy { it.value.games })
+            .forEach { (name, s) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "${s.wins} ${if (s.wins == 1) "Sieg" else "Siege"} · ${s.games} ${if (s.games == 1) "Spiel" else "Spiele"}",
+                        color = Brand.Muted,
+                    )
+                }
+            }
+    }
+    val best = bestByDecade(vm.stats)
+    Section("Wer kennt welches Jahrzehnt?", Modifier.enter(2)) {
+        if (best.isEmpty()) {
+            Text("Noch zu wenige Songs – ab 3 pro Jahrzehnt und Spieler geht's los.", color = Brand.Muted)
+        }
+        best.forEach { (decade, top) ->
+            val (name, hits) = top
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(decadeLabel(decade), fontWeight = FontWeight.Black, color = Brand.Sun)
+                Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${hits.hit * 100 / hits.total} % (${hits.hit}/${hits.total})", color = Brand.Muted)
+            }
+        }
+        Text(
+            "Treffer = mindestens ein Punkt für den Song, im Hitster richtig gelegt. Gezählt wird nur, wer einen Namen eingetragen hat.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Brand.Muted,
+        )
+    }
+    BigButton("Zurück", vm::newGame, Modifier.enter(3))
 }
 
 @Composable

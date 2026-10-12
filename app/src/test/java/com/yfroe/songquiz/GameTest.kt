@@ -29,7 +29,7 @@ class GameTest {
     @Test
     fun hitsterRightPlacementAddsCardSortedAndToken() {
         val g = Game(listOf(2, 1), timelines = listOf(listOf(card(1970), card(2000)), listOf(card(1990))), tokens = listOf(5, 2))
-        val next = g.placed(song, right = true, thief = null, named = true)
+        val next = g.placed(song, right = true, named = true)
         assertEquals(listOf(1970, 1985, 2000), next.timelines[0].map { it.year })
         assertEquals(listOf(3, 1), next.scores)
         assertEquals(listOf(5, 2), next.tokens) // hoechstens 5 Tokens
@@ -38,14 +38,19 @@ class GameTest {
 
     @Test
     fun hitsterStealCostsTokenAndGivesCardToThief() {
-        val g = Game(listOf(1, 1), timelines = listOf(listOf(card(1970)), listOf(card(1990))), tokens = listOf(2, 2))
-        val next = g.placed(song, right = false, thief = 1, named = false)
+        val g = Game(listOf(1, 1, 1), timelines = List(3) { listOf(card(1970 + 10 * it)) }, tokens = listOf(2, 2, 2))
+        // Spieler 1 klaut richtig, Spieler 2 falsch: beide zahlen, nur 1 bekommt die Karte
+        val next = g.placed(song, right = false, named = false, challengers = listOf(1, 2), thief = 1)
         assertEquals(listOf(1970), next.timelines[0].map { it.year })
-        assertEquals(listOf(1985, 1990), next.timelines[1].map { it.year })
-        assertEquals(listOf(1, 2), next.scores)
-        assertEquals(listOf(2, 1), next.tokens)
+        assertEquals(listOf(1980, 1985), next.timelines[1].map { it.year })
+        assertEquals(listOf(1, 2, 1), next.scores)
+        assertEquals(listOf(2, 1, 1), next.tokens)
+        // Spieler am Zug lag richtig: der Klauversuch kostet trotzdem
+        val failed = g.placed(song, right = true, named = false, challengers = listOf(2))
+        assertEquals(listOf(2, 1, 1), failed.scores)
+        assertEquals(listOf(2, 2, 1), failed.tokens)
         // Falsch und keiner klaut: Karte ist weg, aber in der Songliste
-        val lost = g.placed(song, right = false, thief = null, named = false)
+        val lost = g.placed(song, right = false, named = false)
         assertEquals(g.timelines, lost.timelines)
         assertEquals(listOf(song), lost.history)
     }
@@ -53,10 +58,30 @@ class GameTest {
     @Test
     fun boughtCardCostsThreeTokens() {
         val g = Game(listOf(1, 1), timelines = listOf(listOf(card(1970)), listOf(card(1990))), tokens = listOf(4, 2))
-        val next = g.placed(song, right = true, thief = null, named = false, bought = true)
+        val next = g.placed(song, right = true, named = false, bought = true)
         assertEquals(listOf(1970, 1985), next.timelines[0].map { it.year })
         assertEquals(listOf(2, 1), next.scores)
         assertEquals(listOf(1, 2), next.tokens)
+    }
+
+    @Test
+    fun statsCountSongsGamesAndBestDecade() {
+        var stats = emptyMap<String, Stats>()
+        repeat(3) { stats = stats.withSong("Anna", 1984, hit = it < 2) } // 2 von 3 in den 80ern
+        repeat(3) { stats = stats.withSong("Ben", 1989, hit = true) }
+        stats = stats.withSong("Ben", 1999, hit = true) // nur 1 Song in den 90ern: zaehlt noch nicht
+        stats = stats.withSong("", 1985, hit = true) // ohne Namen: nichts
+        assertEquals(Hits(2, 3), stats.getValue("Anna").decades[1980])
+        assertEquals(mapOf(1980 to ("Ben" to Hits(3, 3))), bestByDecade(stats))
+
+        // Der Spieler ohne Namen gewinnt: Anna und Ben haben ein Spiel mehr, aber keinen Sieg
+        stats = stats.withGame(listOf("Anna", "Ben", ""), listOf(5, 5, 7))
+        assertEquals(Stats(1, 0, stats.getValue("Anna").decades), stats.getValue("Anna"))
+        // Gleichstand: beide gewinnen
+        stats = stats.withGame(listOf("Anna", "Ben"), listOf(4, 4))
+        assertEquals(1, stats.getValue("Anna").wins)
+        assertEquals(2, stats.getValue("Ben").games)
+        assertFalse("" in stats)
     }
 
     @Test
