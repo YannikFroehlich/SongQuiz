@@ -1,0 +1,200 @@
+package com.yfroe.songquiz
+
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+
+class MainActivity : ComponentActivity() {
+    private val vm: GameViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val dark = isSystemInDarkTheme()
+            val colors = when {
+                Build.VERSION.SDK_INT >= 31 && dark -> dynamicDarkColorScheme(this)
+                Build.VERSION.SDK_INT >= 31 -> dynamicLightColorScheme(this)
+                dark -> darkColorScheme()
+                else -> lightColorScheme()
+            }
+            MaterialTheme(colorScheme = colors) {
+                Surface(Modifier.fillMaxSize()) {
+                    Column(
+                        Modifier
+                            .safeDrawingPadding()
+                            .verticalScroll(rememberScrollState())
+                            .padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        when (vm.screen) {
+                            Screen.SETUP -> Setup(vm)
+                            Screen.TURN -> Turn(vm)
+                            Screen.REVEAL -> Reveal(vm)
+                            Screen.END -> End(vm)
+                        }
+                        vm.errorText?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Setup(vm: GameViewModel) {
+    Text("Song-Quiz", style = MaterialTheme.typography.displaySmall)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Spieler", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        OutlinedButton(onClick = { vm.names.removeAt(vm.names.lastIndex) }, enabled = vm.names.size > 1) { Text("−") }
+        Text("${vm.names.size}", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleLarge)
+        OutlinedButton(onClick = { vm.names += "" }, enabled = vm.names.size < 8) { Text("+") }
+    }
+    vm.names.forEachIndexed { i, name ->
+        OutlinedTextField(
+            value = name,
+            onValueChange = { vm.names[i] = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Spieler ${i + 1}") },
+            singleLine = true,
+        )
+    }
+    Text("Playlist", style = MaterialTheme.typography.titleMedium)
+    PLAYLISTS.forEachIndexed { i, (label, _) ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .selectable(selected = vm.playlist == i, onClick = { vm.playlist = i }),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(selected = vm.playlist == i, onClick = null)
+            Text(label, Modifier.padding(start = 8.dp))
+        }
+    }
+    Text("Punkteziel", style = MaterialTheme.typography.titleMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(5, 10, 15, 20, 0).forEach { t ->
+            FilterChip(selected = vm.target == t, onClick = { vm.target = t }, label = { Text(if (t == 0) "Ohne" else "$t") })
+        }
+    }
+    Button(onClick = vm::start, modifier = Modifier.fillMaxWidth(), enabled = !vm.busy) {
+        Text(if (vm.busy) "Lade Songs…" else "Spiel starten")
+    }
+}
+
+@Composable
+private fun Turn(vm: GameViewModel) {
+    Text("${vm.name(vm.turn)} ist dran", style = MaterialTheme.typography.headlineLarge)
+    if (vm.song == null && vm.errorText == null) CircularProgressIndicator()
+    else Text("♪ Künstler, Titel und Jahr raten!", style = MaterialTheme.typography.titleMedium)
+    Button(onClick = vm::reveal, modifier = Modifier.fillMaxWidth().height(64.dp), enabled = vm.song != null) {
+        Text("Auflösen", style = MaterialTheme.typography.titleLarge)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = vm::replay, modifier = Modifier.weight(1f), enabled = vm.song != null) {
+            Text("Nochmal hören")
+        }
+        OutlinedButton(onClick = vm::skip, modifier = Modifier.weight(1f)) { Text("Anderer Song") }
+    }
+    Scores(vm)
+}
+
+@Composable
+private fun Reveal(vm: GameViewModel) {
+    val song = vm.song ?: return
+    var artistOk by remember(song) { mutableStateOf(false) }
+    var titleOk by remember(song) { mutableStateOf(false) }
+    var yearOk by remember(song) { mutableStateOf(false) }
+
+    vm.cover?.let {
+        Image(it, contentDescription = "Album-Cover", modifier = Modifier.size(220.dp).clip(RoundedCornerShape(12.dp)))
+    }
+    Text(song.title, style = MaterialTheme.typography.headlineMedium)
+    Text(song.artist, style = MaterialTheme.typography.titleLarge)
+    Text(vm.year?.toString() ?: "Jahr wird gesucht…", style = MaterialTheme.typography.displaySmall)
+    if (vm.year != null && !vm.yearChecked) {
+        Text("Jahr laut Deezer – kann vom Original abweichen", style = MaterialTheme.typography.bodySmall)
+    }
+    Text("Was hat ${vm.name(vm.turn)} erraten?", style = MaterialTheme.typography.titleMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = artistOk, onClick = { artistOk = !artistOk }, label = { Text("Künstler") })
+        FilterChip(selected = titleOk, onClick = { titleOk = !titleOk }, label = { Text("Titel") })
+        FilterChip(selected = yearOk, onClick = { yearOk = !yearOk }, label = { Text("Jahr ±1") })
+    }
+    val points = listOf(artistOk, titleOk, yearOk).count { it }
+    Button(onClick = { vm.score(points) }, modifier = Modifier.fillMaxWidth().height(64.dp)) {
+        Text("Weiter (+$points)", style = MaterialTheme.typography.titleLarge)
+    }
+    Scores(vm)
+}
+
+@Composable
+private fun Scores(vm: GameViewModel) {
+    HorizontalDivider()
+    if (vm.target > 0) Text("Ziel: ${vm.target} Punkte", style = MaterialTheme.typography.bodySmall)
+    vm.scores.forEachIndexed { i, score ->
+        Row(Modifier.fillMaxWidth()) {
+            Text(vm.name(i), Modifier.weight(1f), fontWeight = if (i == vm.turn) FontWeight.Bold else null)
+            Text("$score", fontWeight = if (i == vm.turn) FontWeight.Bold else null)
+        }
+    }
+    TextButton(onClick = vm::end) { Text("Spiel beenden") }
+}
+
+@Composable
+private fun End(vm: GameViewModel) {
+    Text("Ergebnis", style = MaterialTheme.typography.displaySmall)
+    val best = vm.scores.maxOrNull() ?: 0
+    val winners = vm.scores.indices.filter { vm.scores[it] == best }
+    Text(
+        winners.joinToString(" & ") { vm.name(it) } + if (winners.size > 1) " gewinnen!" else " gewinnt!",
+        style = MaterialTheme.typography.headlineMedium,
+    )
+    vm.scores.indices.sortedByDescending { vm.scores[it] }.forEachIndexed { place, i ->
+        Text("${place + 1}. ${vm.name(i)} – ${vm.scores[i]} Punkte", style = MaterialTheme.typography.titleLarge)
+    }
+    Button(onClick = vm::newGame, modifier = Modifier.fillMaxWidth()) { Text("Neues Spiel") }
+}

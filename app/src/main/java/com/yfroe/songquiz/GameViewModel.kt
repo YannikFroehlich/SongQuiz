@@ -1,0 +1,290 @@
+package com.yfroe.songquiz
+
+import android.app.Application
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.GenerativeBackend
+import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.appcheck.appCheck
+import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.IOException
+import java.net.URL
+import java.net.URLEncoder
+
+// Redaktionelle Deezer-Playlists: von Deezer selbst gepflegt, verschwinden nicht so schnell wie User-Playlists.
+val PLAYLISTS = listOf(
+    "Alles gemischt" to listOf(867825522L, 878989033L, 248297032L, 715215865L),
+    "80er" to listOf(867825522L),
+    "90er" to listOf(878989033L),
+    "2000er" to listOf(248297032L),
+    "2010er" to listOf(715215865L),
+)
+
+// "Bohemian Rhapsody - Remastered 2011" -> "Bohemian Rhapsody"; normale Klammern wie "(Da Ba Dee)" bleiben.
+private val VERSION_SUFFIX = Regex(
+    """\s*(\s-\s|[(\[])[^()\[\]]*?\b(remaster(ed)?|version|edit|live|mono|stereo|mix|radio|single|soundtrack)\b.*$""",
+    RegexOption.IGNORE_CASE,
+)
+
+fun cleanTitle(title: String) = title.replace(VERSION_SUFFIX, "").trim()
+
+fun parseYear(text: String) = Regex("""\b(19|20)\d{2}\b""").find(text)?.value?.toInt()
+
+class Song(val id: Long, val artist: String, val title: String, val preview: String, val deezerYear: Int?)
+
+enum class Screen { SETUP, TURN, REVEAL, END }
+
+class GameViewModel(app: Application) : AndroidViewModel(app) {
+    var screen by mutableStateOf(Screen.SETUP)
+        private set
+    val names = mutableStateListOf("", "", "", "")
+    var playlist by mutableStateOf(0)
+    var target by mutableStateOf(10) // 0 = ohne Punkteziel
+    val scores = mutableStateListOf<Int>()
+    var turn by mutableStateOf(0)
+        private set
+    var song by mutableStateOf<Song?>(null)
+        private set
+    var cover by mutableStateOf<ImageBitmap?>(null)
+        private set
+    var year by mutableStateOf<Int?>(null)
+        private set
+    // true = Jahr von Gemini (oder aus dem Cache), false = nur Deezer-Datum, das oft ein Remaster/Best-of ist.
+    var yearChecked by mutableStateOf(false)
+        private set
+    var busy by mutableStateOf(false)
+        private set
+    var errorText by mutableStateOf<String?>(null)
+        private set
+
+    private var deck = mutableListOf<Long>()
+    private var pos = 0
+    private var player: MediaPlayer? = null
+    private var ready = false
+    private var job: Job? = null
+    // "_mb": neuer Cache, damit alte reine Gemini-Jahre nicht ueber MusicBrainz gewinnen.
+    private val years = app.getSharedPreferences("years_mb", Context.MODE_PRIVATE)
+
+    private val gemini by lazy {
+        // Ohne google-services.json gibt es keine FirebaseApp - dann bleibt es beim Deezer-Jahr.
+        if (FirebaseApp.getApps(app).isEmpty()) return@lazy null
+        // ponytail: Debug-Provider reicht fuer private Builds; vor einem Play-Store-Release Play Integrity einbauen.
+        Firebase.appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
+        Firebase.ai(backend = GenerativeBackend.googleAI())
+            .generativeModel("gemini-3.5-flash-lite", generationConfig = generationConfig { temperature = 0f })
+    }
+
+    fun name(i: Int) = names[i].ifBlank { "Spieler ${i + 1}" }
+
+    fun start() {
+        busy = true
+        launchJob {
+            try {
+                deck = PLAYLISTS[playlist].second.flatMap { id ->
+                    val data = getJson("https://api.deezer.com/playlist/$id/tracks?limit=500").getJSONArray("data")
+                    (0 until data.length()).map { data.getJSONObject(it) }
+                        .filter { it.optBoolean("readable") && it.optString("preview").isNotEmpty() }
+                        .map { it.getLong("id") }
+                }.distinct().shuffled().toMutableList()
+                check(deck.isNotEmpty()) { "Keine abspielbaren Songs gefunden" }
+                pos = 0
+                scores.clear()
+                repeat(names.size) { scores += 0 }
+                turn = 0
+                screen = Screen.TURN
+                loadSong()
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun reveal() {
+        screen = Screen.REVEAL
+    }
+
+    fun replay() {
+        if (ready) player?.run { seekTo(0); start() }
+    }
+
+    fun skip() = launchJob { loadSong() }
+
+    fun score(points: Int) {
+        scores[turn] += points
+        turn = (turn + 1) % scores.size
+        // Ziel erst am Rundenende pruefen, damit alle gleich oft dran waren.
+        if (target > 0 && turn == 0 && scores.any { it >= target }) return end()
+        screen = Screen.TURN
+        launchJob { loadSong() }
+    }
+
+    fun end() {
+        job?.cancel()
+        stopMusic()
+        screen = Screen.END
+    }
+
+    fun newGame() {
+        screen = Screen.SETUP
+    }
+
+    override fun onCleared() = stopMusic()
+
+    private fun launchJob(block: suspend () -> Unit) {
+        job?.cancel()
+        errorText = null
+        job = viewModelScope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                errorText = "Fehler: ${e.message}"
+            }
+        }
+    }
+
+    private suspend fun loadSong() {
+        stopMusic()
+        song = null
+        cover = null
+        year = null
+        if (pos >= deck.size) {
+            deck.shuffle()
+            pos = 0
+        }
+        // Hoerprobe immer frisch holen: Deezer-Preview-Links laufen nach ein paar Minuten ab.
+        val t = getJson("https://api.deezer.com/track/${deck[pos++]}")
+        if (t.optString("preview").isEmpty()) throw IOException("Kein Hörbeispiel - nimm einen anderen Song")
+        val s = Song(
+            id = t.getLong("id"),
+            artist = t.getJSONObject("artist").getString("name"),
+            title = cleanTitle(t.getString("title_short")),
+            preview = t.getString("preview"),
+            deezerYear = parseYear(t.optString("release_date")),
+        )
+        song = s
+        play(s.preview)
+        // Cover laedt waehrend der Song laeuft, damit es beim Aufloesen schon da ist. Fehlt es, egal.
+        cover = t.optJSONObject("album")?.optString("cover_big")?.takeIf { it.isNotEmpty() }?.let {
+            try {
+                loadImage(it)
+            } catch (e: IOException) {
+                null
+            }
+        }
+        lookupYear(s)
+    }
+
+    private suspend fun loadImage(url: String) = withContext(Dispatchers.IO) {
+        URL(url).openStream().use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
+    }
+
+    private suspend fun lookupYear(s: Song) {
+        val cached = years.getInt(s.id.toString(), 0)
+        if (cached > 0) {
+            year = cached
+            yearChecked = true
+            return
+        }
+        // MusicBrainz ist eine echte Datenbank und gewinnt; Gemini nur, wenn es dort keine Single gibt.
+        val found = musicBrainzYear(s) ?: geminiYear(s)
+        if (found != null) years.edit().putInt(s.id.toString(), found).apply()
+        year = found ?: s.deezerYear
+        yearChecked = found != null
+    }
+
+    // Fruehestes Erscheinungsjahr aller passenden Singles. Fuer Hits zuverlaessig; reine Albumtracks
+    // haben meist keine Single und landen bei Gemini.
+    private suspend fun musicBrainzYear(s: Song): Int? {
+        fun quoted(text: String) = "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        val query = "releasegroup:${quoted(s.title)} AND artist:${quoted(s.artist)} AND primarytype:single"
+        val url = "https://musicbrainz.org/ws/2/release-group?fmt=json&limit=25&query=" + URLEncoder.encode(query, "UTF-8")
+        repeat(3) {
+            try {
+                val groups = getJson(url).optJSONArray("release-groups") ?: return null
+                return (0 until groups.length()).map { groups.getJSONObject(it) }
+                    .filter { it.optInt("score") >= 90 }
+                    .mapNotNull { parseYear(it.optString("first-release-date")) }
+                    .minOrNull()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // MusicBrainz erlaubt 1 Anfrage pro Sekunde und antwortet unter Last mit 503.
+                delay(1500)
+            }
+        }
+        return null
+    }
+
+    private suspend fun geminiYear(s: Song) = try {
+        gemini?.generateContent(
+            "In welchem Jahr wurde der Song \"${s.title}\" von ${s.artist} erstmals veröffentlicht? " +
+                "Gemeint ist die Originalversion, nicht Remaster, Live-Version oder Compilation. " +
+                "Antworte nur mit der Jahreszahl."
+        )?.text?.let(::parseYear)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w("SongQuiz", "Gemini fehlgeschlagen, nehme Deezer-Jahr", e)
+        null
+    }
+
+    private fun play(url: String) {
+        ready = false
+        player = MediaPlayer().apply {
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            setDataSource(url)
+            setOnPreparedListener {
+                ready = true
+                it.start()
+            }
+            setOnErrorListener { _, _, _ ->
+                errorText = "Song konnte nicht abgespielt werden - nimm einen anderen"
+                true
+            }
+            prepareAsync()
+        }
+    }
+
+    private fun stopMusic() {
+        player?.release()
+        player = null
+        ready = false
+    }
+
+    private suspend fun getJson(url: String) = withContext(Dispatchers.IO) {
+        // MusicBrainz sperrt Anfragen ohne aussagekraeftigen User-Agent.
+        val connection = URL(url).openConnection().apply { setRequestProperty("User-Agent", "SongQuiz/0.1 (private Android app)") }
+        JSONObject(connection.getInputStream().bufferedReader().use { it.readText() }).also { json ->
+            // Deezer meldet Fehler (z.B. Quota) mit HTTP 200 und einem "error"-Objekt.
+            json.optJSONObject("error")?.let { throw IOException(it.optString("message")) }
+        }
+    }
+}
