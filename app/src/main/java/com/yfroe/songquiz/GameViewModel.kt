@@ -93,6 +93,47 @@ private fun cardsOf(json: JSONArray) = List(json.length()) {
     Card(c.getInt("year"), c.getString("title"), c.getString("artist"), c.optLong("id"))
 }
 
+// Spielstand ohne Android-Abhaengigkeiten, damit die Regeln ohne Geraet testbar sind (GameTest).
+// Unveraenderlich: Rueckgaengig merkt sich einfach den alten Stand.
+data class Game(
+    val scores: List<Int>,
+    val timelines: List<List<Card>> = List(scores.size) { emptyList() },
+    val tokens: List<Int> = List(scores.size) { 0 },
+    val history: List<Card> = emptyList(),
+    val turn: Int = 0,
+) {
+    // Song gewertet: answering bekommt points, owner die Karte in die Zeitleiste und dafuer 1 Punkt.
+    // Danach ist der Naechste dran, ausser beim Buzzer (dort bestimmt das Druecken, wer antwortet).
+    fun scored(card: Card?, answering: Int?, points: Int, owner: Int? = null, buzzer: Boolean = false): Game {
+        val s = scores.toMutableList()
+        val t = timelines.toMutableList()
+        if (card != null && owner != null) {
+            t[owner] = (t[owner] + card).sortedBy { it.year }
+            s[owner]++
+        }
+        if (answering != null) s[answering] += points
+        return copy(
+            scores = s,
+            timelines = t,
+            history = if (card != null) history + card else history,
+            turn = if (buzzer) turn else (turn + 1) % scores.size,
+        )
+    }
+
+    // Hitster: richtig gelegt = Karte in die eigene Zeitleiste. Sonst darf sie ein anderer fuer 1 Token
+    // klauen, der vor dem Aufloesen laut den richtigen Platz angesagt hat.
+    // named = Spieler am Zug hat Titel und Kuenstler genannt, dafuer gibt es 1 Token (hoechstens 5).
+    fun placed(card: Card?, right: Boolean, thief: Int?, named: Boolean): Game {
+        val k = tokens.toMutableList()
+        if (named) k[turn] = minOf(k[turn] + 1, 5)
+        if (!right && thief != null) k[thief]--
+        return copy(tokens = k).scored(card, null, 0, owner = if (right) turn else thief)
+    }
+
+    // Ziel erst am Rundenende pruefen, damit alle gleich oft dran waren. Beim Buzzer gibt es keine Runden.
+    fun over(target: Int, buzzer: Boolean) = target > 0 && (buzzer || turn == 0) && scores.any { it >= target }
+}
+
 class FoundPlaylist(val id: Long, val title: String, val tracks: Int, val owner: String)
 
 enum class Screen { SETUP, TURN, REVEAL, END }
@@ -129,17 +170,18 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     val out = mutableStateListOf<Int>()
     // Klassisch: Tipp mit den Anfangsbuchstaben genommen, kostet 1 Punkt
     var hint by mutableStateOf(false)
-    // Hitster-Tokens wie im Original: Start mit 2, +1 fuer Titel und Kuenstler, Klauen kostet 1.
-    val tokens = mutableStateListOf<Int>()
-    val timelines = mutableStateListOf<List<Card>>()
     var slot by mutableStateOf<Int?>(null)
-    val scores = mutableStateListOf<Int>()
-    var turn by mutableStateOf(0)
+    var game by mutableStateOf(Game(emptyList()))
         private set
+    val scores get() = game.scores
+    val timelines get() = game.timelines
+    // Hitster-Tokens wie im Original: Start mit 2, +1 fuer Titel und Kuenstler, Klauen kostet 1.
+    val tokens get() = game.tokens
+    // Alle gewerteten Songs dieses Spiels, fuer die Liste am Ende.
+    val history get() = game.history
+    val turn get() = game.turn
     // Wer gerade raet: der Spieler am Zug, beim Buzzer erst nach dem Druecken. null = noch niemand.
     val answering get() = if (buzzer && !buzzed) null else turn
-    // Alle gewerteten Songs dieses Spiels, fuer die Liste am Ende.
-    val history = mutableStateListOf<Card>()
     // Nimmt das letzte Werten zurueck (falsch abgehakt). Gilt nur bis zum naechsten Aufloesen.
     var undo by mutableStateOf<(() -> Unit)?>(null)
         private set
@@ -204,15 +246,15 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     // Spielstand nach jedem Zug sichern; Einstellungen und Namen speichert schon saveSettings().
     private fun saveGame() {
-        val game = JSONObject()
-            .put("scores", JSONArray(scores.toList()))
+        val json = JSONObject()
+            .put("scores", JSONArray(scores))
             .put("turn", turn)
             .put("pos", pos)
             .put("deck", JSONArray(deck))
             .put("timelines", JSONArray(timelines.map(::cardsJson)))
             .put("history", cardsJson(history))
-            .put("tokens", JSONArray(tokens.toList()))
-        settings.edit().putString("game", game.toString()).apply()
+            .put("tokens", JSONArray(tokens))
+        settings.edit().putString("game", json.toString()).apply()
     }
 
     private fun clearGame() = settings.edit().remove("game").apply()
@@ -220,26 +262,23 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private fun resumeGame(): Boolean {
         val json = settings.getString("game", null) ?: return false
         return try {
-            val game = JSONObject(json)
-            val savedScores = game.getJSONArray("scores")
-            if (savedScores.length() != names.size) return false
-            val savedDeck = game.getJSONArray("deck")
-            val savedTimelines = game.getJSONArray("timelines")
-            deck = MutableList(savedDeck.length()) { savedDeck.getLong(it) }
-            pos = game.getInt("pos")
-            scores.clear()
-            timelines.clear()
-            for (i in 0 until savedScores.length()) {
-                scores += savedScores.getInt(i)
-                timelines += cardsOf(savedTimelines.getJSONArray(i))
-            }
-            history.clear()
-            game.optJSONArray("history")?.let { history += cardsOf(it) }
+            val saved = JSONObject(json)
+            val savedScores = saved.getJSONArray("scores")
+            val n = savedScores.length()
+            if (n != names.size) return false
+            val savedDeck = saved.getJSONArray("deck")
+            val savedTimelines = saved.getJSONArray("timelines")
             // Spielstaende von vor den Tokens: alle bei 0
-            val savedTokens = game.optJSONArray("tokens")
-            tokens.clear()
-            repeat(scores.size) { tokens += savedTokens?.optInt(it) ?: 0 }
-            turn = game.getInt("turn")
+            val savedTokens = saved.optJSONArray("tokens")
+            deck = MutableList(savedDeck.length()) { savedDeck.getLong(it) }
+            pos = saved.getInt("pos")
+            game = Game(
+                scores = List(n) { savedScores.getInt(it) },
+                timelines = List(n) { cardsOf(savedTimelines.getJSONArray(it)) },
+                tokens = List(n) { savedTokens?.optInt(it) ?: 0 },
+                history = saved.optJSONArray("history")?.let(::cardsOf) ?: emptyList(),
+                turn = saved.getInt("turn"),
+            )
             deck.isNotEmpty()
         } catch (e: JSONException) {
             clearGame()
@@ -291,16 +330,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 }.distinct().shuffled().let { freshFirst(it, played.toList()) }.toMutableList()
                 check(deck.isNotEmpty()) { "Keine abspielbaren Songs gefunden" }
                 pos = 0
-                timelines.clear()
                 // Hitster: wie im Original startet jeder mit einer offenen Karte, und sie zaehlt mit.
-                repeat(names.size) { timelines += if (hitster) listOf(startCard()) else emptyList() }
-                scores.clear()
-                timelines.forEach { scores += it.size }
-                tokens.clear()
-                repeat(names.size) { tokens += if (hitster) 2 else 0 }
-                history.clear()
+                val startCards = List(names.size) { if (hitster) listOf(startCard()) else emptyList() }
+                game = Game(
+                    scores = startCards.map { it.size },
+                    timelines = startCards,
+                    tokens = List(names.size) { if (hitster) 2 else 0 },
+                )
                 undo = null
-                turn = 0
                 saveGame()
                 screen = Screen.TURN
                 loadSong()
@@ -459,7 +496,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     // Buzzer: Musik und Countdown anhalten, Spieler i antwortet.
     fun buzz(i: Int) {
         if (buzzed || i in out) return
-        turn = i
+        game = game.copy(turn = i)
         buzzed = true
         timer?.cancel()
         pausedByBuzz = ready && player?.isPlaying == true
@@ -487,31 +524,17 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             return year?.let { fitsSlot(cards.map(Card::year), slot ?: 0, it) }
         }
 
-    // Hitster: richtig gelegt = Karte in die eigene Zeitleiste. Sonst darf sie ein anderer fuer 1 Token
-    // klauen, der vor dem Aufloesen laut den richtigen Platz angesagt hat.
-    // named = Spieler am Zug hat Titel und Kuenstler genannt, dafuer gibt es 1 Token (hoechstens 5).
-    fun placeCard(thief: Int?, named: Boolean) {
-        val back = snapshot()
-        val right = placedRight == true
-        if (named) tokens[turn] = minOf(tokens[turn] + 1, 5)
-        if (!right && thief != null) tokens[thief]--
-        score(0, if (right) turn else thief, back)
-    }
+    fun placeCard(thief: Int?, named: Boolean) = commit(game.placed(currentCard(), placedRight == true, thief, named))
 
-    // owner bekommt den Song als Karte in die Zeitleiste und dafuer 1 Punkt (nur Hitster).
-    fun score(points: Int, owner: Int? = null, back: () -> Unit = snapshot()) {
-        song?.let { s ->
-            val card = Card(year ?: 0, s.title, s.artist, s.id)
-            history += card
-            if (owner != null) {
-                timelines[owner] = (timelines[owner] + card).sortedBy { it.year }
-                scores[owner]++
-            }
-        }
-        answering?.let { scores[it] += points }
-        if (!buzzer) turn = (turn + 1) % scores.size
-        // Ziel erst am Rundenende pruefen, damit alle gleich oft dran waren. Beim Buzzer gibt es keine Runden.
-        if (target > 0 && (buzzer || turn == 0) && scores.any { it >= target }) {
+    fun score(points: Int) = commit(game.scored(currentCard(), answering, points, buzzer = buzzer))
+
+    private fun currentCard() = song?.let { Card(year ?: 0, it.title, it.artist, it.id) }
+
+    // Neuen Spielstand uebernehmen, Rueckgaengig vorbereiten, dann naechster Song oder Spielende.
+    private fun commit(next: Game) {
+        val back = snapshot()
+        game = next
+        if (game.over(target, buzzer)) {
             end()
         } else {
             saveGame()
@@ -523,11 +546,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     // Stand vor dem Werten. Zurueck geht es auf "Aufloesen" beim selben Song, der naechste wird verworfen.
     private fun snapshot(): () -> Unit {
-        val oldScores = scores.toList()
-        val oldTimelines = timelines.toList()
-        val oldHistory = history.toList()
-        val oldTokens = tokens.toList()
-        val oldTurn = turn
+        val oldGame = game
         val oldBuzzed = buzzed
         val oldHint = hint
         val oldSong = song
@@ -539,15 +558,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             job?.cancel()
             timer?.cancel()
             stopMusic()
-            scores.clear()
-            scores += oldScores
-            timelines.clear()
-            timelines += oldTimelines
-            history.clear()
-            history += oldHistory
-            tokens.clear()
-            tokens += oldTokens
-            turn = oldTurn
+            game = oldGame
             buzzed = oldBuzzed
             hint = oldHint
             song = oldSong
