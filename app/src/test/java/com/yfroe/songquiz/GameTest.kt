@@ -93,7 +93,7 @@ class GameTest {
 
     @Test
     fun savedGameRoundTrip() {
-        val g = Game(listOf(2, 1), timelines = listOf(listOf(card(1970), song), listOf(card(1990))), tokens = listOf(3, 0), history = listOf(song), turn = 1)
+        val g = Game(listOf(2, 1), timelines = listOf(listOf(card(1970), song), listOf(card(1990))), tokens = listOf(3, 0), history = listOf(song), turn = 1, starter = 1)
         assertEquals(Triple(g, listOf(5L, 6L, 7L), 2), gameOf(gameJson(g, listOf(5L, 6L, 7L), 2)))
     }
 
@@ -141,5 +141,9 @@ class GameTest {
         assertTrue(g.copy(turn = 0).over(target = 10, buzzer = false))
         assertTrue(g.over(target = 10, buzzer = true))
         assertFalse(g.copy(turn = 0).over(target = 0, buzzer = false)) // Endlos
+        // Hat Spieler 1 angefangen, ist die Runde erst um, wenn er wieder dran ist
+        val second = Game(listOf(10, 4), turn = 0, starter = 1)
+        assertFalse(second.over(target = 10, buzzer = false))
+        assertTrue(second.copy(turn = 1).over(target = 10, buzzer = false))
     }
 }

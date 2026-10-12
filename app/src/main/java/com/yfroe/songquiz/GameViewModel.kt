@@ -106,6 +106,8 @@ data class Game(
     val tokens: List<Int> = List(scores.size) { 0 },
     val history: List<Card> = emptyList(),
     val turn: Int = 0,
+    // Wer angefangen hat: Kommt er wieder dran, ist eine Runde um.
+    val starter: Int = 0,
 ) {
     // Song gewertet: answering bekommt points, owner die Karte in die Zeitleiste und dafuer 1 Punkt.
     // Danach ist der Naechste dran, ausser beim Buzzer (dort bestimmt das Druecken, wer antwortet).
@@ -146,7 +148,7 @@ data class Game(
     }
 
     // Ziel erst am Rundenende pruefen, damit alle gleich oft dran waren. Beim Buzzer gibt es keine Runden.
-    fun over(target: Int, buzzer: Boolean) = target > 0 && (buzzer || turn == 0) && scores.any { it >= target }
+    fun over(target: Int, buzzer: Boolean) = target > 0 && (buzzer || turn == starter) && scores.any { it >= target }
 
     // Der naechste Song ist der 5., 10., 15. ... gewertete.
     val bonus get() = (history.size + 1) % 5 == 0
@@ -193,6 +195,7 @@ fun bestByDecade(stats: Map<String, Stats>): Map<Int, Pair<String, Hits>> =
 fun gameJson(game: Game, deck: List<Long>, pos: Int): JSONObject = JSONObject()
     .put("scores", JSONArray(game.scores))
     .put("turn", game.turn)
+    .put("starter", game.starter)
     .put("pos", pos)
     .put("deck", JSONArray(deck))
     .put("timelines", JSONArray(game.timelines.map(::cardsJson)))
@@ -211,6 +214,7 @@ fun gameOf(json: JSONObject): Triple<Game, List<Long>, Int> {
         tokens = List(scores.length()) { tokens?.optInt(it) ?: 0 },
         history = json.optJSONArray("history")?.let(::cardsOf) ?: emptyList(),
         turn = json.getInt("turn"),
+        starter = json.optInt("starter"), // aeltere Spielstaende: Spieler 1
     )
     return Triple(game, List(deck.length()) { deck.getLong(it) }, json.getInt("pos"))
 }
@@ -451,10 +455,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 pos = 0
                 // Hitster: wie im Original startet jeder mit einer offenen Karte, und sie zaehlt mit.
                 val startCards = List(names.size) { if (hitster) listOf(startCard()) else emptyList() }
+                // Wer anfaengt, entscheidet der Zufall.
+                val first = Random.nextInt(names.size)
                 game = Game(
                     scores = startCards.map { it.size },
                     timelines = startCards,
                     tokens = List(names.size) { if (hitster) 2 else 0 },
+                    turn = first,
+                    starter = first,
                 )
                 undo = null
                 saveGame()
@@ -547,6 +555,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (effect != Effect.NONE && s != null) {
             stopMusic()
             play(s.preview, null)
+        } else if (pausedByBuzz) {
+            // Buzzer: Beim Druecken angehaltene Musik laeuft beim Aufloesen weiter.
+            player?.run { start(); playing = true }
+            pausedByBuzz = false
         }
     }
 
@@ -602,6 +614,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setBackground(bg: Boolean) {
         background = bg
+        // Einstellungen beim Verlassen sichern, nicht erst beim naechsten Spielstart.
+        if (bg) saveSettings()
         applyPause()
     }
 
