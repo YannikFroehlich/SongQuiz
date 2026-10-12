@@ -51,7 +51,11 @@ internal fun End(vm: GameViewModel) {
 
     Text("🏆", Modifier.enter(0), fontSize = 72.sp)
     Text(
-        winners.joinToString(" & ") { vm.name(it) } + if (winners.size > 1) " gewinnen!" else " gewinnt!",
+        when {
+            winners.size > 1 && winners.size == order.size -> "Unentschieden!" // alle gleich, z.B. Abbruch bei 0:0
+            winners.size > 1 -> winners.joinToString(" & ") { vm.name(it) } + " gewinnen!"
+            else -> winners.joinToString { vm.name(it) } + " gewinnt!"
+        },
         Modifier.enter(1),
         style = MaterialTheme.typography.headlineLarge.copy(brush = Brush.linearGradient(listOf(Brand.Sun, Brand.Coral))),
         textAlign = TextAlign.Center,
