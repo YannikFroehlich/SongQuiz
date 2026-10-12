@@ -129,6 +129,12 @@ class GameTest {
     }
 
     @Test
+    fun everyFifthSongIsBonus() {
+        val played = (1..9).map { card(1980 + it) }
+        assertEquals(listOf(4, 9), (0..9).filter { Game(listOf(0), history = played.take(it)).bonus })
+    }
+
+    @Test
     fun targetOnlyAtRoundEndExceptBuzzer() {
         val g = Game(listOf(10, 4), turn = 1)
         assertFalse(g.over(target = 10, buzzer = false)) // Spieler 1 ist noch dran

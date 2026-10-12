@@ -147,6 +147,9 @@ data class Game(
 
     // Ziel erst am Rundenende pruefen, damit alle gleich oft dran waren. Beim Buzzer gibt es keine Runden.
     fun over(target: Int, buzzer: Boolean) = target > 0 && (buzzer || turn == 0) && scores.any { it >= target }
+
+    // Der naechste Song ist der 5., 10., 15. ... gewertete.
+    val bonus get() = (history.size + 1) % 5 == 0
 }
 
 // Statistik ueber alle Spiele, pro Spielername. decades: Jahrzehnt (z.B. 1980) -> Treffer von gespielten Songs.
@@ -253,8 +256,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var countdown by mutableStateOf(30) // Sekunden zum Raten, 0 = aus
     var sounds by mutableStateOf(true)
     var clip by mutableStateOf(0) // Sekunden Hoerprobe ab zufaelliger Stelle, 0 = ganze Hoerprobe ab Anfang
-    // false = Gesang herausrechnen (Karaoke.kt), weil die Hoerproben meist der Refrain mit dem Titel sind
-    var vocals by mutableStateOf(true)
+    // Effekt auf die Hoerprobe (Effects.kt), weil sie meist der Refrain mit dem Titel ist
+    var effect by mutableStateOf(Effect.NONE)
+    // Jeder 5. Song zaehlt doppelt (nicht im Hitster, da zaehlen Karten)
+    var bonusRounds by mutableStateOf(true)
     // Treffer der Playlist-Suche
     val found = mutableStateListOf<FoundPlaylist>()
     var remaining by mutableStateOf(0)
@@ -356,7 +361,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         mode = Mode.valueOf(settings.getString("mode", null) ?: if (settings.getBoolean("hitster", false)) "HITSTER" else "CLASSIC")
         sounds = settings.getBoolean("sounds", sounds)
         clip = settings.getInt("clip", clip)
-        vocals = settings.getBoolean("vocals", vocals)
+        // "vocals": Einstellung von vor den Effekten
+        effect = Effect.valueOf(settings.getString("effect", null) ?: if (settings.getBoolean("vocals", true)) "NONE" else "NO_VOCALS")
+        bonusRounds = settings.getBoolean("bonus", bonusRounds)
         stats = loadStats()
         // Laufendes Spiel fortsetzen (z.B. nachdem Android die App im Hintergrund beendet hat).
         // Der Spieler am Zug bekommt einen neuen Song, weil der alte Preview-Link abgelaufen ist.
@@ -402,7 +409,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             .putString("mode", mode.name)
             .putBoolean("sounds", sounds)
             .putInt("clip", clip)
-            .putBoolean("vocals", vocals)
+            .putString("effect", effect.name)
+            .putBoolean("bonus", bonusRounds)
             .apply()
     }
 
@@ -534,6 +542,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         timer?.cancel()
         undo = null
         screen = Screen.REVEAL
+        // Mit Effekt lief der Song verfremdet - beim Aufloesen kommt er im Original.
+        val s = song
+        if (effect != Effect.NONE && s != null) {
+            stopMusic()
+            play(s.preview, null)
+        }
     }
 
     private fun startTimer() {
@@ -673,7 +687,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         reveal()
     }
 
-    fun score(points: Int) = commit(game.scored(currentCard(), answering, points, buzzer = buzzer), answering, points > 0)
+    // Bonusrunde: jeder 5. Song zaehlt doppelt.
+    val bonus get() = bonusRounds && !hitster && game.bonus
+
+    fun score(points: Int) =
+        commit(game.scored(currentCard(), answering, if (bonus) 2 * points else points, buzzer = buzzer), answering, points > 0)
 
     private fun currentCard() = song?.let { Card(year ?: 0, it.title, it.artist, it.id) }
 
@@ -805,7 +823,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val t = nextTrack()
         if (t.optString("preview").isEmpty()) throw IOException("Kein Hörbeispiel - nimm einen anderen Song")
         val s = songOf(t)
-        val wav = if (vocals) null else withoutVocals(s.preview)
+        val wav = if (effect == Effect.NONE) null else withEffect(s.preview)
         song = s
         play(s.preview, wav) // laedt schon waehrend des 3-2-1
         // 3-2-1 vor jedem Song, fuer die Spannung. Musik und Rate-Countdown starten erst danach.
@@ -823,12 +841,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         prefetchNext()
     }
 
-    // Klappt das Herausrechnen nicht (z.B. Mono oder Decoder-Fehler), laeuft der Song eben mit Gesang.
-    private suspend fun withoutVocals(url: String) = withContext(Dispatchers.IO) {
+    // Klappt der Effekt nicht (z.B. Decoder-Fehler), laeuft der Song eben normal.
+    private suspend fun withEffect(url: String) = withContext(Dispatchers.IO) {
         try {
-            karaokeWav(url)
+            effectWav(url, effect)
         } catch (e: Exception) {
-            Log.w("SongQuiz", "Gesang entfernen fehlgeschlagen, spiele normal", e)
+            Log.w("SongQuiz", "Effekt fehlgeschlagen, spiele normal", e)
             null
         }
     }
@@ -959,7 +977,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (!ready || intro > 0) return
         when {
             stopped -> resumeLater = true
-            buzzed -> pausedByBuzz = true
+            buzzed && screen == Screen.TURN -> pausedByBuzz = true
             else -> {
                 p.start()
                 playing = true

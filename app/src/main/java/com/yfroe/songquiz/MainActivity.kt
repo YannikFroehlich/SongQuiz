@@ -354,9 +354,16 @@ private fun Setup(vm: GameViewModel) {
         Choices(listOf("Aus" to 0, "15 s" to 15, "30 s" to 30, "45 s" to 45, "60 s" to 60), vm.countdown) { vm.countdown = it }
         Text("Hörprobe (kurz = zufällige Stelle im Song)", style = MaterialTheme.typography.titleSmall)
         Choices(listOf("Ganz" to 0, "10 s" to 10, "5 s" to 5), vm.clip) { vm.clip = it }
-        // Die Hoerproben sind meist der Refrain, in dem der Titel gesungen wird.
-        Text("Gesang (aus = Titel im Refrain nicht zu hören)", style = MaterialTheme.typography.titleSmall)
-        Choices(listOf("An" to true, "Aus" to false), vm.vocals) { vm.vocals = it }
+        // Die Hoerproben sind meist der Refrain, in dem der Titel gesungen wird. Als Chips, weil die Namen lang sind.
+        Text("Effekt (Titel schwerer zu hören, beim Auflösen im Original)", style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(Effect.NONE to "Keiner", Effect.NO_VOCALS to "Ohne Gesang", Effect.REVERSE to "Rückwärts", Effect.MUFFLED to "Durch die Wand")
+                .forEach { (effect, label) -> ToggleChip(label, vm.effect == effect, Brand.Coral) { vm.effect = effect } }
+        }
+        if (!vm.hitster) {
+            Text("Bonusrunde (jeder 5. Song zählt doppelt)", style = MaterialTheme.typography.titleSmall)
+            Choices(listOf("An" to true, "Aus" to false), vm.bonusRounds) { vm.bonusRounds = it }
+        }
         Text(if (vm.hitster) "Karten zum Sieg" else "Punkte zum Sieg", style = MaterialTheme.typography.titleSmall)
         Choices(listOf("5" to 5, "10" to 10, "15" to 15, "20" to 20, "Endlos" to 0), vm.target) { vm.target = it }
         Text("Soundeffekte", style = MaterialTheme.typography.titleSmall)
@@ -480,6 +487,7 @@ private fun Turn(vm: GameViewModel) {
     } else {
         Text("Wer weiß es?", Modifier.enter(0), style = MaterialTheme.typography.headlineLarge, color = color)
     }
+    if (vm.bonus) Text("★ Bonusrunde: doppelte Punkte", Modifier.enter(0), color = Brand.Sun, fontWeight = FontWeight.Bold)
 
     // Im Querformat kleiner, damit Platte und Countdown ohne Scrollen auf den Bildschirm passen.
     val vinylSize = if (isLandscape()) Modifier.widthIn(max = 220.dp) else Modifier
@@ -541,6 +549,7 @@ private fun Turn(vm: GameViewModel) {
         Text(
             when {
                 vm.song == null -> "Song wird geladen…"
+                vm.intro > 0 && vm.bonus -> "Bonusrunde – doppelte Punkte!"
                 vm.intro > 0 -> "Gleich geht's los…"
                 vm.buzzer && who == null -> "Erkannt? Schnell auf deinen Namen drücken!"
                 vm.buzzer -> "Künstler, Titel und Jahr sagen!"
@@ -918,7 +927,8 @@ private fun ClassicScoring(vm: GameViewModel, song: Song, color: Color) {
     val hits = listOf(artistOk, titleOk, yearOk, yearExact).count { it }
     val points = if (vm.hint) maxOf(hits - 1, 0) else hits
     if (vm.hint) Text("Tipp genommen: −1 Punkt", style = MaterialTheme.typography.bodySmall, color = Brand.Muted)
-    BigButton("Weiter  +$points", {
+    if (vm.bonus) Text("★ Bonusrunde: doppelte Punkte", color = Brand.Sun, fontWeight = FontWeight.Bold)
+    BigButton("Weiter  +${if (vm.bonus) 2 * points else points}", {
         vm.sound(if (points > 0) Sfx.Sound.RIGHT else Sfx.Sound.WRONG)
         vm.score(points)
     })

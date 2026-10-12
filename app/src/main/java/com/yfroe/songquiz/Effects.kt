@@ -8,7 +8,41 @@ import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.exp
+
+// Effekte auf die Hoerprobe, damit der Titel im Refrain nicht einfach mitgesungen wird: ohne Gesang, rueckwaerts
+// oder gedaempft wie durch die Wand. Die Melodie bleibt erkennbar, der Text kaum.
+enum class Effect { NONE, NO_VOCALS, REVERSE, MUFFLED }
+
+// Rechnet die Hoerprobe um, Ergebnis immer mono. null = nichts zu tun (oder ohne Gesang bei Mono-Aufnahme).
+fun applyEffect(pcm: ShortArray, channels: Int, rate: Int, effect: Effect): ShortArray? = when (effect) {
+    Effect.NONE -> null
+    Effect.NO_VOCALS -> if (channels == 2) removeVocals(pcm, rate) else null
+    Effect.REVERSE -> mono(pcm, channels).reversedArray()
+    Effect.MUFFLED -> muffle(mono(pcm, channels), rate)
+}
+
+fun mono(pcm: ShortArray, channels: Int) = ShortArray(pcm.size / channels) { i ->
+    ((0 until channels).sumOf { pcm[i * channels + it].toInt() } / channels).toShort()
+}
+
+// Durch die Wand: vierfacher Tiefpass bei 350 Hz (24 dB/Oktave). Grundtoene und Bass bleiben, Konsonanten und damit
+// der Text verschwinden. Danach wieder auf normale Lautstaerke gebracht, weil der Filter viel Pegel wegnimmt.
+fun muffle(mono: ShortArray, rate: Int): ShortArray {
+    val a = 1 - exp(-2 * PI * 350.0 / rate)
+    val low = DoubleArray(4)
+    val out = DoubleArray(mono.size) { i ->
+        var x = mono[i].toDouble()
+        for (k in low.indices) {
+            low[k] += a * (x - low[k])
+            x = low[k]
+        }
+        x
+    }
+    val gain = 30000 / out.maxOf { abs(it) }.coerceAtLeast(1.0)
+    return ShortArray(out.size) { (out[it] * gain).toInt().toShort() }
+}
 
 // Karaoke-Trick gegen den Refrain, in dem der Titel gesungen wird: Gesang ist fast immer genau in der Mitte
 // abgemischt, links und rechts gleich. Links minus rechts loescht ihn, Instrumente im Stereobild bleiben.
@@ -27,9 +61,9 @@ fun removeVocals(stereo: ShortArray, rate: Int): ShortArray {
     }
 }
 
-// Hoerprobe ohne Gesang als WAV im Speicher (nichts landet auf dem Geraet). null bei Mono, da gibt es nichts zu trennen.
+// Hoerprobe mit Effekt als WAV im Speicher (nichts landet auf dem Geraet). null = normal abspielen.
 // Blockiert: auf Dispatchers.IO aufrufen.
-fun karaokeWav(url: String): ByteArray? {
+fun effectWav(url: String, effect: Effect): ByteArray? {
     val extractor = MediaExtractor()
     try {
         extractor.setDataSource(url)
@@ -66,11 +100,10 @@ fun karaokeWav(url: String): ByteArray? {
                 }
             }
             val out = codec.outputFormat
-            if (out.getInteger(MediaFormat.KEY_CHANNEL_COUNT) != 2) return null
             val rate = out.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             val shorts = ShortArray(pcm.size() / 2)
             ByteBuffer.wrap(pcm.toByteArray()).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(shorts)
-            return wav(removeVocals(shorts, rate), rate)
+            return applyEffect(shorts, out.getInteger(MediaFormat.KEY_CHANNEL_COUNT), rate, effect)?.let { wav(it, rate) }
         } finally {
             codec.release()
         }

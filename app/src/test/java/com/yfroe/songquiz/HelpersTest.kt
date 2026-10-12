@@ -84,6 +84,23 @@ class HelpersTest {
     }
 
     @Test
+    fun effects() {
+        val stereo = shortArrayOf(100, 300, -200, 0, 50, 50) // drei Stereo-Samples
+        assertTrue(shortArrayOf(200, -100, 50).contentEquals(mono(stereo, 2)))
+        assertTrue(shortArrayOf(50, -100, 200).contentEquals(applyEffect(stereo, 2, 44100, Effect.REVERSE)))
+        assertNull(applyEffect(stereo, 2, 44100, Effect.NONE))
+        assertNull(applyEffect(shortArrayOf(1, 2, 3), 1, 44100, Effect.NO_VOCALS)) // mono: kein Gesang zu trennen
+
+        // Durch die Wand: 100 Hz plus gleich lauter 3000-Hz-Ton. Danach bleibt nur der tiefe Ton, auf volle Lautstaerke
+        // gebracht. Ein reiner 100-Hz-Sinus aendert sich von Sample zu Sample um hoechstens ~430, ein 3000-Hz-Rest viel mehr.
+        val rate = 44100
+        val mixed = ShortArray(rate) { (10000 * (kotlin.math.sin(2 * Math.PI * 100 * it / rate) + kotlin.math.sin(2 * Math.PI * 3000 * it / rate))).toInt().toShort() }
+        val out = muffle(mixed, rate).drop(rate / 2)
+        assertTrue(out.maxOf { kotlin.math.abs(it.toInt()) } > 25000)
+        assertTrue(out.zipWithNext { a, b -> kotlin.math.abs(b - a) }.max() < 600)
+    }
+
+    @Test
     fun playlistIdIn() {
         assertEquals(867825522L, playlistIdIn("https://www.deezer.com/de/playlist/867825522?utm_source=x"))
         assertEquals(867825522L, playlistIdIn("Hör dir das an: https://www.deezer.com/playlist/867825522"))
