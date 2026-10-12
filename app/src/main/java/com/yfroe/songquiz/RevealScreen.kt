@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -72,6 +73,11 @@ internal fun Reveal(vm: GameViewModel) {
     )
     Text(song.artist, Modifier.enter(2), style = MaterialTheme.typography.titleLarge, color = Brand.Muted, textAlign = TextAlign.Center)
     YearDisplay(vm, song, Modifier.enter(3))
+    // Solange Deezer offen ist, pausiert die Hoerprobe; beim Aufloesen laeuft kein Countdown.
+    val uri = LocalUriHandler.current
+    TextButton({ uri.openUri("https://www.deezer.com/track/${song.id}") }, Modifier.enter(3)) {
+        Text("▶ Ganzen Song in Deezer hören", color = Brand.Muted)
+    }
     PaneBreak()
     Column(
         Modifier.fillMaxWidth().enter(4),

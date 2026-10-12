@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.PlaybackParams
+import android.speech.tts.TextToSpeech
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -37,6 +38,7 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
+import java.util.Locale
 import kotlin.random.Random
 
 class GameViewModel(app: Application) : AndroidViewModel(app) {
@@ -58,6 +60,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var bonusRounds by mutableStateOf(true)
     // Nur die bekanntere Haelfte jeder Playlist (nach Deezer-Beliebtheit "rank")
     var hitsOnly by mutableStateOf(false)
+    // Ansagen per Sprachausgabe: wer dran ist, wer gewinnt
+    var speech by mutableStateOf(false)
     // Treffer der Playlist-Suche
     val found = mutableStateListOf<FoundPlaylist>()
     var remaining by mutableStateOf(0)
@@ -165,12 +169,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         effect = Effect.valueOf(settings.getString("effect", null) ?: if (settings.getBoolean("vocals", true)) "NONE" else "NO_VOCALS")
         bonusRounds = settings.getBoolean("bonus", bonusRounds)
         hitsOnly = settings.getBoolean("hits", hitsOnly)
+        speech = settings.getBoolean("speech", speech)
         stats = loadStats()
         // Laufendes Spiel fortsetzen (z.B. nachdem Android die App im Hintergrund beendet hat).
         // Der Spieler am Zug bekommt einen neuen Song, weil der alte Preview-Link abgelaufen ist.
         if (resumeGame()) {
             screen = Screen.TURN
-            launchJob { loadSong() }
+            launchJob { loadSong(announce = true) }
         }
     }
 
@@ -213,6 +218,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             .putString("effect", effect.name)
             .putBoolean("bonus", bonusRounds)
             .putBoolean("hits", hitsOnly)
+            .putBoolean("speech", speech)
             .apply()
     }
 
@@ -242,7 +248,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 // ponytail: grosse Playlists ueberwiegen im Mix; pro Playlist gleich viele ziehen, falls das stoert.
                 deck = chosen.flatMap { playlists[it].second }.distinct().flatMap { id ->
                     // ponytail: nur die ersten 2000 Songs einer Playlist, reicht fuer jede Party.
-                    val data = getJson("https://api.deezer.com/playlist/$id/tracks?limit=2000").getJSONArray("data")
+                    val data = getJson(tracksUrl(id)).getJSONArray("data")
                     (0 until data.length()).map { data.getJSONObject(it) }
                         .filter { it.optBoolean("readable") && it.optString("preview").isNotEmpty() }
                         // Pro Playlist, damit beim Mischen die 60er nicht gegen die heute beliebteren 2010er verlieren.
@@ -268,7 +274,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 undo = null
                 saveGame()
                 screen = Screen.TURN
-                loadSong()
+                loadSong(announce = true)
             } finally {
                 busy = false
             }
@@ -281,13 +287,23 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         busy = true
         launchJob {
             try {
-                val url = "https://api.deezer.com/search/playlist?limit=15&q=" + URLEncoder.encode(text.trim(), "UTF-8")
-                val data = getJson(url).getJSONArray("data")
-                found.clear()
-                found += (0 until data.length()).map { data.getJSONObject(it) }.map {
-                    FoundPlaylist(it.getLong("id"), it.getString("title"), it.optInt("nb_tracks"), it.optJSONObject("user")?.optString("name").orEmpty())
+                val q = URLEncoder.encode(text.trim(), "UTF-8")
+                suspend fun results(type: String) = getJson("https://api.deezer.com/search/$type?limit=25&q=$q").getJSONArray("data")
+                    .let { data -> (0 until data.length()).map { data.getJSONObject(it) } }
+                // Kuenstler zuerst, hoechstens 2: Deezer sortiert sie schlecht, die mit den meisten Fans sind gemeint.
+                val artists = results("artist").sortedByDescending { it.optInt("nb_fan") }.take(2).map {
+                    FoundPlaylist(-it.getLong("id"), "🎤 " + it.getString("name"), "Künstler · Top-Songs")
                 }
-                if (found.isEmpty()) throw IOException("Keine Playlist gefunden")
+                val lists = results("playlist").take(15).map {
+                    FoundPlaylist(
+                        it.getLong("id"),
+                        it.getString("title"),
+                        "${it.optInt("nb_tracks")} Songs · " + it.optJSONObject("user")?.optString("name").orEmpty(),
+                    )
+                }
+                found.clear()
+                found += artists + lists
+                if (found.isEmpty()) throw IOException("Nichts gefunden")
             } finally {
                 busy = false
             }
@@ -530,7 +546,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             saveGame()
             screen = Screen.TURN
-            launchJob { loadSong() }
+            launchJob { loadSong(announce = true) }
         }
         undo = back
     }
@@ -586,7 +602,24 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         clearGame()
         sound(Sfx.Sound.WIN)
         screen = Screen.END
+        // Nach der Fanfare
+        viewModelScope.launch {
+            delay(1500)
+            say(winnerText)
+        }
     }
+
+    // "Anna gewinnt!", "Anna & Ben gewinnen!" oder "Unentschieden!" - fuer Endbildschirm und Ansage.
+    val winnerText: String
+        get() {
+            val best = scores.maxOrNull() ?: 0
+            val winners = scores.indices.filter { scores[it] == best }
+            return when {
+                isDraw(scores) -> "Unentschieden!"
+                winners.size > 1 -> winners.joinToString(" & ") { name(it) } + " gewinnen!"
+                else -> winners.joinToString { name(it) } + " gewinnt!"
+            }
+        }
 
     fun newGame() {
         screen = Screen.SETUP
@@ -624,7 +657,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         out.clear()
         out += oldOut
         playersChanged()
-        if (answeringNow) skip()
+        if (answeringNow) launchJob { loadSong(announce = true) }
     }
 
     // Rueckgaengig kennt noch die alte Spielerzahl.
@@ -652,9 +685,27 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (sounds) sfx.play(s)
     }
 
+    // Sprachausgabe startet erst beim ersten Satz; der wartet, bis sie bereit ist.
+    private var tts: TextToSpeech? = null
+
+    fun say(text: String) {
+        if (!speech || text.isBlank()) return
+        tts?.let {
+            it.speak(text, TextToSpeech.QUEUE_FLUSH, null, null)
+            return
+        }
+        tts = TextToSpeech(getApplication()) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                tts?.setLanguage(Locale.GERMAN)
+                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, null)
+            }
+        }
+    }
+
     override fun onCleared() {
         stopMusic()
         sfx.release()
+        tts?.shutdown()
     }
 
     private fun launchJob(block: suspend () -> Unit) {
@@ -671,7 +722,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun loadSong() {
+    // announce = neuer Zug (nicht bei "Anderer Song"): Ansage, wer dran ist, waehrend der Song laedt.
+    private suspend fun loadSong(announce: Boolean = false) {
         timer?.cancel()
         stopMusic()
         intro = 0
@@ -685,6 +737,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         guess = ""
         bought = false
         challenges.clear()
+        if (announce) {
+            say(listOfNotNull("${name(turn)} ist dran.".takeIf { !buzzer }, "Bonusrunde!".takeIf { bonus }, "Stechen!".takeIf { tiebreak }).joinToString(" "))
+        }
         // Hoerprobe immer frisch holen: Deezer-Preview-Links laufen nach ein paar Minuten ab.
         val t = nextTrack()
         if (t.optString("preview").isEmpty()) throw IOException("Kein Hörbeispiel - nimm einen anderen Song")

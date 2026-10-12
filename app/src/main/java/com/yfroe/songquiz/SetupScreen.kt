@@ -145,7 +145,7 @@ internal fun Setup(vm: GameViewModel) {
                 value = query,
                 onValueChange = { query = it },
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("Playlist suchen oder Deezer-Link") },
+                placeholder = { Text("Playlist, Künstler oder Deezer-Link") },
                 singleLine = true,
                 shape = RoundedCornerShape(18.dp),
                 colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Brand.Line),
@@ -167,7 +167,7 @@ internal fun Setup(vm: GameViewModel) {
                 Column(Modifier.weight(1f)) {
                     Text(p.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        "${p.tracks} Songs · ${p.owner}",
+                        p.info,
                         style = MaterialTheme.typography.bodySmall,
                         color = Brand.Muted,
                         maxLines = 1,
@@ -208,6 +208,11 @@ internal fun Setup(vm: GameViewModel) {
         Choices(listOf("An" to true, "Aus" to false), vm.sounds) {
             vm.sounds = it
             vm.sound(Sfx.Sound.RIGHT) // Hoerprobe beim Einschalten
+        }
+        Text("Ansagen (wer dran ist, wer gewinnt)", style = MaterialTheme.typography.titleSmall)
+        Choices(listOf("An" to true, "Aus" to false), vm.speech) {
+            vm.speech = it
+            vm.say("Ansagen sind an")
         }
     }
 

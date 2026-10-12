@@ -24,7 +24,9 @@ läuft der Song im Original.
 Außerdem: 3-2-1 vor jedem Song, Countdown, kurze Hörprobe an zufälliger Stelle (10 s oder 5 s, weich ein-
 und ausgeblendet), "Nur Hits" (die bekanntere Hälfte jeder Playlist nach Deezer-Beliebtheit), Bonusrunde
 (jeder 5. Song zählt doppelt, nicht im Hitster), Stechen bei Gleichstand am Punkteziel, Playlists
-suchen oder per Deezer-Link hinzufügen und mehrere mischen, letzten Zug rückgängig machen, Spieler
+suchen oder per Deezer-Link hinzufügen und mehrere mischen, Künstler-Runde (Suche nach einem Künstler
+nimmt die Top-Songs), Ansagen per Sprachausgabe (wer dran ist, wer gewinnt), beim Auflösen den ganzen
+Song in Deezer öffnen, letzten Zug rückgängig machen, Spieler
 mitten im Spiel dazunehmen oder rausnehmen, Spiel jederzeit mit ✕ oder der Zurück-Taste beenden,
 Highlights (ältester und neuester Song, bester Song, Songs ohne Punkte), Songliste und Ergebnis zum
 Teilen am Ende, Statistik über alle Spiele (Siege und wer welches Jahrzehnt am besten kennt). Im

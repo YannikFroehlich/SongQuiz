@@ -49,16 +49,10 @@ private fun resultText(vm: GameViewModel): String {
 @Composable
 internal fun End(vm: GameViewModel) {
     val order = vm.scores.indices.sortedByDescending { vm.scores[it] }
-    val best = vm.scores.maxOrNull() ?: 0
-    val winners = order.filter { vm.scores[it] == best }
 
     Text("🏆", Modifier.enter(0), fontSize = 72.sp)
     Text(
-        when {
-            isDraw(vm.scores) -> "Unentschieden!"
-            winners.size > 1 -> winners.joinToString(" & ") { vm.name(it) } + " gewinnen!"
-            else -> winners.joinToString { vm.name(it) } + " gewinnt!"
-        },
+        vm.winnerText,
         Modifier.enter(1),
         style = MaterialTheme.typography.headlineLarge.copy(brush = Brush.linearGradient(listOf(Brand.Sun, Brand.Coral))),
         textAlign = TextAlign.Center,

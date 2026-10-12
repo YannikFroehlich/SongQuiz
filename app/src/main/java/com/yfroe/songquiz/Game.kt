@@ -266,7 +266,13 @@ fun rightSlot(years: List<Int>, year: Int) = years.count { it < year }
 fun thiefOf(years: List<Int>, year: Int, challenges: Map<Int, Int>) =
     challenges.entries.firstOrNull { fitsSlot(years, it.value, year) }?.key
 
-class FoundPlaylist(val id: Long, val title: String, val tracks: Int, val owner: String)
+// Suchtreffer: Playlist oder Kuenstler (id negativ, siehe tracksUrl). info = zweite Zeile in der Trefferliste.
+class FoundPlaylist(val id: Long, val title: String, val info: String)
+
+// ponytail: Kuenstler stehen mit negativer id in der Playlist-Liste (-id = Deezer-Kuenstler, dessen Top-Songs).
+// Spart einen eigenen Typ samt Umbau der gespeicherten Playlists; eigener Typ, falls noch mehr Quellen dazukommen.
+fun tracksUrl(id: Long) =
+    if (id < 0) "https://api.deezer.com/artist/${-id}/top?limit=100" else "https://api.deezer.com/playlist/$id/tracks?limit=2000"
 
 enum class Screen { SETUP, TURN, REVEAL, END, STATS }
 
