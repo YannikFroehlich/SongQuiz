@@ -56,11 +56,25 @@ class HelpersTest {
 
     @Test
     fun synth() {
-        // Laenge = spaetestes Notenende, Pegel auf volume normiert und ohne Uebersteuern
-        val pcm = synth(listOf(Note(440.0, 0.0, 0.1), Note(880.0, 0.05, 0.1), Note(110.0, 0.0, 0.1, square = true)), volume = 0.5)
-        assertEquals((0.15 * 44100).toInt(), pcm.size)
+        // Laenge = spaetestes Notenende plus Hall, Pegel auf volume normiert und ohne Uebersteuern
+        val notes = listOf(Note(440.0, 0.0, 0.1), Note(880.0, 0.05, 0.1, Voice.WOOD), Note(110.0, 0.0, 0.1, Voice.BRASS, slide = -2.0))
+        val pcm = synth(notes, volume = 0.5)
+        assertEquals(((0.15 + TAIL) * 44100).toInt(), pcm.size)
         val peak = pcm.maxOf { kotlin.math.abs(it.toInt()) }
         assertEquals(Short.MAX_VALUE / 2.0, peak.toDouble(), 2.0)
+    }
+
+    @Test
+    fun removeVocals() {
+        // Stereo-Testsignal, links und rechts je als Funktion der Zeit; Ergebnis ohne die Einschwingzeit des Filters
+        fun peak(rate: Int = 44100, left: (Double) -> Double, right: (Double) -> Double): Int {
+            val stereo = ShortArray(2 * rate) { i -> (if (i % 2 == 0) left(i / 2.0 / rate) else right(i / 2.0 / rate)).toInt().toShort() }
+            return removeVocals(stereo, rate).drop(rate / 2).maxOf { kotlin.math.abs(it.toInt()) }
+        }
+        fun sine(f: Double) = { t: Double -> 10000 * kotlin.math.sin(2 * Math.PI * f * t) }
+        assertTrue(peak(left = sine(1000.0), right = sine(1000.0)) < 500) // Stimme in der Mitte: weg
+        assertTrue(peak(left = sine(1000.0), right = { -sine(1000.0)(it) }) > 9000) // Instrument im Stereobild: bleibt
+        assertTrue(peak(left = sine(60.0), right = sine(60.0)) > 7000) // Bass in der Mitte: bleibt
     }
 
     @Test

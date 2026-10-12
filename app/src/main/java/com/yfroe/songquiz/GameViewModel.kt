@@ -245,6 +245,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var countdown by mutableStateOf(30) // Sekunden zum Raten, 0 = aus
     var sounds by mutableStateOf(true)
     var clip by mutableStateOf(0) // Sekunden Hoerprobe ab zufaelliger Stelle, 0 = ganze Hoerprobe ab Anfang
+    // false = Gesang herausrechnen (Karaoke.kt), weil die Hoerproben meist der Refrain mit dem Titel sind
+    var vocals by mutableStateOf(true)
     // Treffer der Playlist-Suche
     val found = mutableStateListOf<FoundPlaylist>()
     var remaining by mutableStateOf(0)
@@ -339,6 +341,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         mode = Mode.valueOf(settings.getString("mode", null) ?: if (settings.getBoolean("hitster", false)) "HITSTER" else "CLASSIC")
         sounds = settings.getBoolean("sounds", sounds)
         clip = settings.getInt("clip", clip)
+        vocals = settings.getBoolean("vocals", vocals)
         stats = loadStats()
         // Laufendes Spiel fortsetzen (z.B. nachdem Android die App im Hintergrund beendet hat).
         // Der Spieler am Zug bekommt einen neuen Song, weil der alte Preview-Link abgelaufen ist.
@@ -384,6 +387,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             .putString("mode", mode.name)
             .putBoolean("sounds", sounds)
             .putInt("clip", clip)
+            .putBoolean("vocals", vocals)
             .apply()
     }
 
@@ -760,13 +764,24 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val t = nextTrack()
         if (t.optString("preview").isEmpty()) throw IOException("Kein Hörbeispiel - nimm einen anderen Song")
         val s = songOf(t)
+        val wav = if (vocals) null else withoutVocals(s.preview)
         song = s
-        play(s.preview)
+        play(s.preview, wav)
         startTimer()
         // Jahr und Cover laden waehrend der Song laeuft, damit beim Aufloesen alles da ist.
         lookupYear(s)
         cover = nextCover?.takeIf { it.first == s.id }?.second ?: coverOf(t)
         prefetchNext()
+    }
+
+    // Klappt das Herausrechnen nicht (z.B. Mono oder Decoder-Fehler), laeuft der Song eben mit Gesang.
+    private suspend fun withoutVocals(url: String) = withContext(Dispatchers.IO) {
+        try {
+            karaokeWav(url)
+        } catch (e: Exception) {
+            Log.w("SongQuiz", "Gesang entfernen fehlgeschlagen, spiele normal", e)
+            null
+        }
     }
 
     // Fehlt das Cover, egal.
@@ -889,7 +904,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         null
     }
 
-    private fun play(url: String) {
+    // wav = Hoerprobe ohne Gesang aus dem Speicher, sonst wird url gestreamt.
+    private fun play(url: String, wav: ByteArray?) {
         ready = false
         player = MediaPlayer().apply {
             setAudioAttributes(
@@ -898,7 +914,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build()
             )
-            setDataSource(url)
+            if (wav != null) setDataSource(BytesSource(wav)) else setDataSource(url)
             setOnPreparedListener {
                 // Kurze Hoerprobe an zufaelliger Stelle, damit es nicht immer das Intro ist.
                 clipStart = if (clip > 0) Random.nextInt((it.duration - clip * 1000).coerceAtLeast(1)) else 0

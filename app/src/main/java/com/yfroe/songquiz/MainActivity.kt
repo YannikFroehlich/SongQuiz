@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -41,7 +42,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -49,6 +50,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -121,6 +123,8 @@ class MainActivity : ComponentActivity() {
                                 .fillMaxSize()
                                 // Im Spiel bleibt das Display an, auch wenn lange niemand tippt.
                                 .then(if (inGame) Modifier.keepScreenOn() else Modifier)
+                                // Gescrollt wird erst unterhalb der Statusleiste; dahinter bleibt der Hintergrund sichtbar.
+                                .windowInsetsPadding(WindowInsets.statusBars)
                                 .verticalScroll(rememberScrollState())
                                 .safeDrawingPadding()
                                 .padding(horizontal = 20.dp, vertical = 16.dp),
@@ -138,13 +142,40 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     if (vm.screen == Screen.END) Confetti(Modifier.fillMaxSize())
-                    // Abdeckung unter der Statusleiste, damit gescrollter Inhalt nicht unter die Uhr rutscht.
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .windowInsetsTopHeight(WindowInsets.statusBars)
-                            .background(Brand.Night.copy(alpha = 0.9f)),
-                    )
+                    // Laufendes Spiel jederzeit beenden: Knopf oben rechts oder Zurueck-Taste, mit Rueckfrage.
+                    val running = vm.screen == Screen.TURN || vm.screen == Screen.REVEAL
+                    var confirmEnd by remember { mutableStateOf(false) }
+                    BackHandler(enabled = running) { confirmEnd = true }
+                    BackHandler(enabled = vm.screen == Screen.STATS) { vm.newGame() }
+                    if (running) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .windowInsetsPadding(WindowInsets.statusBars)
+                                .padding(12.dp)
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(Brand.PanelHigh.copy(alpha = 0.9f))
+                                .clickable(role = Role.Button, onClickLabel = "Spiel beenden") { confirmEnd = true },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("✕", color = Brand.Text, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (confirmEnd) {
+                        AlertDialog(
+                            onDismissRequest = { confirmEnd = false },
+                            title = { Text("Spiel beenden?") },
+                            text = { Text("Der aktuelle Stand wird gewertet, danach kommt die Siegerehrung.") },
+                            confirmButton = {
+                                TextButton({
+                                    confirmEnd = false
+                                    vm.end()
+                                }) { Text("Beenden") }
+                            },
+                            dismissButton = { TextButton({ confirmEnd = false }) { Text("Weiterspielen") } },
+                        )
+                    }
                 }
             }
         }
@@ -309,6 +340,9 @@ private fun Setup(vm: GameViewModel) {
         Choices(listOf("Aus" to 0, "15 s" to 15, "30 s" to 30, "45 s" to 45, "60 s" to 60), vm.countdown) { vm.countdown = it }
         Text("Hörprobe (kurz = zufällige Stelle im Song)", style = MaterialTheme.typography.titleSmall)
         Choices(listOf("Ganz" to 0, "10 s" to 10, "5 s" to 5), vm.clip) { vm.clip = it }
+        // Die Hoerproben sind meist der Refrain, in dem der Titel gesungen wird.
+        Text("Gesang (aus = Titel im Refrain nicht zu hören)", style = MaterialTheme.typography.titleSmall)
+        Choices(listOf("An" to true, "Aus" to false), vm.vocals) { vm.vocals = it }
         Text(if (vm.hitster) "Karten zum Sieg" else "Punkte zum Sieg", style = MaterialTheme.typography.titleSmall)
         Choices(listOf("5" to 5, "10" to 10, "15" to 15, "20" to 20, "Endlos" to 0), vm.target) { vm.target = it }
         Text("Soundeffekte", style = MaterialTheme.typography.titleSmall)
@@ -947,10 +981,7 @@ private fun Scoreboard(vm: GameViewModel, modifier: Modifier = Modifier) {
                 }
             }
         }
-        Row(Modifier.align(Alignment.End)) {
-            vm.undo?.let { TextButton(onClick = it) { Text("↶ Rückgängig") } }
-            TextButton(onClick = vm::end) { Text("Spiel beenden", color = Brand.Muted) }
-        }
+        vm.undo?.let { TextButton(onClick = it, modifier = Modifier.align(Alignment.End)) { Text("↶ Rückgängig") } }
     }
 }
 
