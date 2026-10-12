@@ -78,16 +78,20 @@ class GameTest {
         // Der Spieler ohne Namen gewinnt: Anna und Ben haben ein Spiel mehr, aber keinen Sieg
         stats = stats.withGame(listOf("Anna", "Ben", ""), listOf(5, 5, 7))
         assertEquals(Stats(1, 0, stats.getValue("Anna").decades), stats.getValue("Anna"))
-        // Gleichstand: beide gewinnen
-        stats = stats.withGame(listOf("Anna", "Ben"), listOf(4, 4))
+        // Gleichstand an der Spitze: beide gewinnen
+        stats = stats.withGame(listOf("Anna", "Ben", ""), listOf(4, 4, 1))
         assertEquals(1, stats.getValue("Anna").wins)
-        assertEquals(2, stats.getValue("Ben").games)
+        // Alle gleich (Abbruch bei 0:0): Unentschieden, keiner gewinnt
+        stats = stats.withGame(listOf("Anna", "Ben"), listOf(0, 0))
+        assertEquals(1, stats.getValue("Ben").wins)
+        assertEquals(3, stats.getValue("Ben").games)
         assertFalse("" in stats)
 
-        // Gross-/Kleinschreibung und Leerzeichen: gleiche Person
+        // Gross-/Kleinschreibung und Leerzeichen: gleiche Person; allein gewinnt man immer
         stats = stats.withGame(listOf("anna "), listOf(1)).withSong(" ANNA", 1984, hit = true)
         assertEquals(setOf("Anna", "Ben"), stats.keys)
-        assertEquals(3, stats.getValue("Anna").games)
+        assertEquals(4, stats.getValue("Anna").games)
+        assertEquals(2, stats.getValue("Anna").wins)
         assertEquals(Hits(3, 4), stats.getValue("Anna").decades[1980])
     }
 

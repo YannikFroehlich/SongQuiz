@@ -44,7 +44,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     val names = mutableStateListOf("", "", "", "")
     // Erst die festen PLAYLISTS, dahinter die eigenen (gespeichert in "settings").
     val playlists = mutableStateListOf<Pair<String, List<Long>>>()
-    var playlist by mutableStateOf(0)
+    // Ausgewaehlte Playlists (Index in playlists); mehrere werden zusammengemischt.
+    var chosen by mutableStateOf(setOf(0))
+        private set
     var target by mutableStateOf(10) // 0 = ohne Punkteziel
     var countdown by mutableStateOf(30) // Sekunden zum Raten, 0 = aus
     var sounds by mutableStateOf(true)
@@ -147,7 +149,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             names.clear()
             for (i in 0 until savedNames.length()) names += savedNames.getString(i)
         }
-        playlist = settings.getInt("playlist", 0).coerceIn(0, playlists.lastIndex)
+        // "playlist": einzelne Playlist von vor dem Mischen
+        chosen = (settings.getString("chosen", null)?.split(',')?.mapNotNull { it.toIntOrNull() } ?: listOf(settings.getInt("playlist", 0)))
+            .filter { it in playlists.indices }.toSet().ifEmpty { setOf(0) }
         target = settings.getInt("target", target)
         countdown = settings.getInt("countdown", countdown)
         // "hitster": Einstellung von vor dem Buzzer-Modus
@@ -196,7 +200,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private fun saveSettings() {
         settings.edit()
             .putString("names", JSONArray(names.toList()).toString())
-            .putInt("playlist", playlist)
+            .putString("chosen", chosen.joinToString(","))
             .putInt("target", target)
             .putInt("countdown", countdown)
             .putString("mode", mode.name)
@@ -230,7 +234,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         busy = true
         launchJob {
             try {
-                deck = playlists[playlist].second.flatMap { id ->
+                // ponytail: grosse Playlists ueberwiegen im Mix; pro Playlist gleich viele ziehen, falls das stoert.
+                deck = chosen.flatMap { playlists[it].second }.distinct().flatMap { id ->
                     // ponytail: nur die ersten 2000 Songs einer Playlist, reicht fuer jede Party.
                     val data = getJson("https://api.deezer.com/playlist/$id/tracks?limit=2000").getJSONArray("data")
                     (0 until data.length()).map { data.getJSONObject(it) }
@@ -289,8 +294,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun add(title: String, id: Long) {
         playlists += title to listOf(id)
-        playlist = playlists.lastIndex
+        chosen = setOf(playlists.lastIndex)
         saveCustomPlaylists()
+    }
+
+    // Antippen waehlt dazu oder ab; mindestens eine bleibt ausgewaehlt.
+    fun togglePlaylist(i: Int) {
+        chosen = if (i in chosen) (chosen - i).ifEmpty { chosen } else chosen + i
     }
 
     private fun addPlaylist(link: String) {
@@ -319,11 +329,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removePlaylist(i: Int) {
         playlists.removeAt(i)
-        playlist = when {
-            playlist == i -> 0
-            playlist > i -> playlist - 1
-            else -> playlist
-        }
+        chosen = chosen.filter { it != i }.map { if (it > i) it - 1 else it }.toSet().ifEmpty { setOf(0) }
         saveCustomPlaylists()
     }
 

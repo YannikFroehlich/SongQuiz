@@ -52,7 +52,7 @@ internal fun End(vm: GameViewModel) {
     Text("🏆", Modifier.enter(0), fontSize = 72.sp)
     Text(
         when {
-            winners.size > 1 && winners.size == order.size -> "Unentschieden!" // alle gleich, z.B. Abbruch bei 0:0
+            isDraw(vm.scores) -> "Unentschieden!"
             winners.size > 1 -> winners.joinToString(" & ") { vm.name(it) } + " gewinnen!"
             else -> winners.joinToString { vm.name(it) } + " gewinnt!"
         },
@@ -87,12 +87,21 @@ internal fun End(vm: GameViewModel) {
     }, Modifier.fillMaxWidth().enter(8))
     // Letzter Zug hat das Spiel beendet, war aber falsch abgehakt.
     vm.undo?.let { TextButton(onClick = it) { Text("↶ Rückgängig") } }
-    if (vm.history.isNotEmpty()) {
-        val uri = LocalUriHandler.current
-        Section("Gespielte Songs · antippen zum Anhören", Modifier.enter(9)) {
-            vm.history.forEach { card ->
-                TimelineCard(card, Brand.Sun) { uri.openUri("https://www.deezer.com/track/${card.id}") }
+    val uri = LocalUriHandler.current
+    val open = { card: Card -> uri.openUri("https://www.deezer.com/track/${card.id}") }
+    // Hitster: jede fertige Zeitleiste, darunter nur noch die Songs, die keiner bekommen hat.
+    if (vm.hitster) {
+        order.forEach { i ->
+            Section("Zeitleiste von ${vm.name(i)}", Modifier.enter(9)) {
+                vm.timelines[i].forEach { card -> TimelineCard(card, playerColor(i)) { open(card) } }
             }
+        }
+    }
+    val placed = if (vm.hitster) vm.timelines.flatten().toSet() else emptySet()
+    val rest = vm.history.filter { it !in placed }
+    if (rest.isNotEmpty()) {
+        Section(if (vm.hitster) "Daneben gelegt" else "Gespielte Songs · antippen zum Anhören", Modifier.enter(9)) {
+            rest.forEach { card -> TimelineCard(card, Brand.Sun) { open(card) } }
         }
     }
 }

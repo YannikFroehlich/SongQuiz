@@ -139,14 +139,18 @@ fun Map<String, Stats>.withSong(name: String, year: Int, hit: Boolean): Map<Stri
     return this + (key to s.copy(decades = s.decades + (d to Hits(h.hit + if (hit) 1 else 0, h.total + 1))))
 }
 
-// Spielende: jeder Benannte hat ein Spiel mehr, alle mit der hoechsten Punktzahl einen Sieg.
+// Alle gleich viele Punkte, z.B. Abbruch bei 0:0. Allein spielen ist nie unentschieden.
+fun isDraw(scores: List<Int>) = scores.size > 1 && scores.distinct().size == 1
+
+// Spielende: jeder Benannte hat ein Spiel mehr, alle mit der hoechsten Punktzahl einen Sieg (ausser bei Unentschieden).
 // Ohne Namen ("Spieler 1") zaehlt nichts, sonst landen verschiedene Leute im selben Eintrag.
 fun Map<String, Stats>.withGame(names: List<String>, scores: List<Int>): Map<String, Stats> {
     val best = scores.maxOrNull() ?: return this
+    val draw = isDraw(scores)
     return this + names.indices.filter { names[it].isNotBlank() }.map { i ->
         val key = keyFor(names[i])
         val s = this[key] ?: Stats()
-        key to s.copy(games = s.games + 1, wins = s.wins + if (scores[i] == best) 1 else 0)
+        key to s.copy(games = s.games + 1, wins = s.wins + if (scores[i] == best && !draw) 1 else 0)
     }
 }
 

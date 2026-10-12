@@ -11,7 +11,8 @@ herum. Für Teams einfach Teamnamen statt Spielernamen eintragen.
 - **Hitster:** Jeder baut eine Zeitleiste und legt den Song an die passende Stelle. Start mit einer
   offenen Karte und 2 Tokens. Titel und Künstler genannt = +1 Token (max. 5). Vor dem Auflösen darf
   jeder andere für 1 Token einen anderen Platz wählen und klauen: Liegt der Spieler am Zug falsch und
-  der Klauer richtig, bekommt der Klauer die Karte. Für 3 Tokens gibt es die Karte ohne Raten.
+  der Klauer richtig, bekommt der Klauer die Karte. Für 3 Tokens gibt es die Karte ohne Raten. Am Ende
+  zeigt die App alle Zeitleisten.
 - **Buzzer:** Alle raten gleichzeitig, wer zuerst auf seinen Namen drückt, antwortet. Wer es doch
   nicht weiß, ist für den Song raus, und die anderen dürfen nochmal.
 
@@ -21,7 +22,7 @@ Wand** (stark gedämpft, Text kaum zu verstehen). Beim Auflösen läuft der Song
 
 Außerdem: 3-2-1 vor jedem Song, Countdown, kurze Hörprobe an zufälliger Stelle (10 s oder 5 s),
 Bonusrunde (jeder 5. Song zählt doppelt, nicht im Hitster), Playlists suchen oder per Deezer-Link
-hinzufügen, letzten Zug rückgängig machen, Spiel jederzeit mit ✕ oder der Zurück-Taste beenden,
+hinzufügen und mehrere mischen, letzten Zug rückgängig machen, Spiel jederzeit mit ✕ oder der Zurück-Taste beenden,
 Songliste und Ergebnis zum Teilen am Ende, Statistik über alle Spiele (Siege und wer welches Jahrzehnt am
 besten kennt). Im Querformat stehen die Inhalte in zwei Spalten. Ein laufendes Spiel wird gespeichert und
 beim nächsten Start fortgesetzt.

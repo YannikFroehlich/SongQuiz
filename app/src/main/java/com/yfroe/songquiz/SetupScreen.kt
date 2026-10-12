@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -114,6 +115,7 @@ internal fun Setup(vm: GameViewModel) {
 
     PaneBreak()
     Section("Playlist", Modifier.enter(3)) {
+        Text("Mehrere antippen, um sie zu mischen", style = MaterialTheme.typography.bodySmall, color = Brand.Muted)
         FlowRow(
             maxItemsInEachRow = 2,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -123,10 +125,10 @@ internal fun Setup(vm: GameViewModel) {
                 PlaylistTile(
                     label = label,
                     custom = i >= PLAYLISTS.size,
-                    selected = vm.playlist == i,
+                    selected = i in vm.chosen,
                     colors = tileGradient(i),
                     modifier = Modifier.weight(1f),
-                    onSelect = { vm.playlist = i },
+                    onSelect = { vm.togglePlaylist(i) },
                     onRemove = { vm.removePlaylist(i) },
                 )
             }
@@ -270,7 +272,7 @@ private fun PlaylistTile(
             .clip(shape)
             .background(Brush.linearGradient(colors))
             .then(if (selected) Modifier.border(3.dp, Color.White, shape) else Modifier)
-            .selectable(selected, role = Role.RadioButton, onClick = onSelect)
+            .toggleable(selected, role = Role.Checkbox, onValueChange = { onSelect() })
             .padding(14.dp),
     ) {
         Text(
