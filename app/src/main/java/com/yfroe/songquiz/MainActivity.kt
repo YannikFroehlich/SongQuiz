@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -19,6 +20,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -456,7 +458,9 @@ private fun Turn(vm: GameViewModel) {
     val who = vm.answering
     val color = who?.let(::playerColor) ?: Brand.Coral
     val cards = if (vm.hitster) vm.timelines[vm.turn] else emptyList()
-    val timed = vm.countdown > 0 && vm.song != null
+    // Erst nach dem 3-2-1 laeuft der Song und es darf geraten werden.
+    val live = vm.song != null && vm.intro == 0
+    val timed = vm.countdown > 0 && live
     val warn = timed && vm.remaining <= 5
 
     if (who != null) {
@@ -465,13 +469,39 @@ private fun Turn(vm: GameViewModel) {
         Text("Wer weiß es?", Modifier.enter(0), style = MaterialTheme.typography.headlineLarge, color = color)
     }
 
-    Vinyl(
-        spinning = vm.playing,
-        labelColor = color,
-        modifier = Modifier.fillMaxWidth(0.8f).enter(1),
-        progress = if (timed) vm.remaining / vm.countdown.toFloat() else null,
-        warn = warn,
-    )
+    Box(Modifier.fillMaxWidth(0.8f).enter(1), contentAlignment = Alignment.Center) {
+        Vinyl(
+            spinning = vm.playing,
+            labelColor = color,
+            modifier = Modifier.fillMaxWidth(),
+            progress = if (timed) vm.remaining / vm.countdown.toFloat() else null,
+            warn = warn,
+        )
+        // Jede Zahl springt gross heraus und schrumpft, waehrend die naechste kommt.
+        AnimatedContent(
+            targetState = vm.intro,
+            transitionSpec = {
+                // clip = false, sonst wird die grosse Zahl beim Hereinspringen eckig abgeschnitten.
+                (scaleIn(spring(dampingRatio = 0.4f, stiffness = 260f), initialScale = 2.2f) + fadeIn()) togetherWith
+                    (scaleOut(tween(300), targetScale = 0.4f) + fadeOut(tween(300))) using SizeTransform(clip = false)
+            },
+            label = "intro",
+        ) { n ->
+            if (n > 0) {
+                Box(
+                    Modifier
+                        .size(150.dp)
+                        .shadow(30.dp, CircleShape, ambientColor = color, spotColor = color)
+                        .clip(CircleShape)
+                        .background(Brand.Night.copy(alpha = 0.85f))
+                        .border(4.dp, color, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("$n", style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.Black, color = color)
+                }
+            }
+        }
+    }
 
     if (timed) {
         AnimatedContent(
@@ -496,6 +526,7 @@ private fun Turn(vm: GameViewModel) {
         Text(
             when {
                 vm.song == null -> "Song wird geladen…"
+                vm.intro > 0 -> "Gleich geht's los…"
                 vm.buzzer && who == null -> "Erkannt? Schnell auf deinen Namen drücken!"
                 vm.buzzer -> "Künstler, Titel und Jahr sagen!"
                 !vm.hitster -> "Künstler, Titel und Jahr raten!"
@@ -524,7 +555,7 @@ private fun Turn(vm: GameViewModel) {
                         .graphicsLayer { alpha = if (out) 0.25f else 1f }
                         .clip(RoundedCornerShape(20.dp))
                         .background(playerColor(i))
-                        .clickable(enabled = vm.song != null && !out, role = Role.Button) {
+                        .clickable(enabled = live && !out, role = Role.Button) {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             vm.buzz(i)
                         },
@@ -547,21 +578,21 @@ private fun Turn(vm: GameViewModel) {
         "Auflösen",
         vm::reveal,
         Modifier.enter(3),
-        enabled = vm.song != null && (cards.isEmpty() || vm.slot != null),
+        enabled = live && (cards.isEmpty() || vm.slot != null),
     )
     Row(Modifier.enter(4), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (vm.buzzed) {
             SoftButton("✗  Weiß es nicht", vm::pass, Modifier.weight(1f))
         } else {
-            SoftButton("↺  Nochmal hören", vm::replay, Modifier.weight(1f), enabled = vm.song != null)
+            SoftButton("↺  Nochmal hören", vm::replay, Modifier.weight(1f), enabled = live)
         }
         SoftButton("Anderer Song  ›", vm::skip, Modifier.weight(1f))
     }
     if (vm.hitster && cards.isNotEmpty() && vm.tokens[vm.turn] >= 3) {
-        SoftButton("Karte kaufen · 3 Token", vm::buyCard, Modifier.fillMaxWidth().enter(4), enabled = vm.year != null)
+        SoftButton("Karte kaufen · 3 Token", vm::buyCard, Modifier.fillMaxWidth().enter(4), enabled = live && vm.year != null)
     }
     val song = vm.song
-    if (vm.mode == Mode.CLASSIC && song != null) {
+    if (vm.mode == Mode.CLASSIC && song != null && live) {
         if (vm.hint) {
             Text(
                 hintFor(song.artist) + "\n" + hintFor(song.title),

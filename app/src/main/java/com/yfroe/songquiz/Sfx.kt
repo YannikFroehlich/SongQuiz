@@ -101,7 +101,7 @@ private fun reverb(dry: DoubleArray, wet: Double): DoubleArray {
 
 // Kurze Soundeffekte, komplett im Code erzeugt - keine Audiodateien, keine Lizenzfragen.
 class Sfx {
-    enum class Sound { TICK, RIGHT, WRONG, TIME_UP, WIN, BUZZ }
+    enum class Sound { TICK, RIGHT, WRONG, TIME_UP, WIN, BUZZ, COUNT }
 
     private val pcm = ConcurrentHashMap<Sound, ShortArray>()
     private val tracks = mutableMapOf<Sound, AudioTrack>()
@@ -144,6 +144,8 @@ class Sfx {
             listOf(1046.5, 1318.5, 1568.0, 2093.0).mapIndexed { i, f -> Note(f, 0.44 + i * 0.08, 1.0) }
         // "Ding-dong" beim Buzzern, hell und kurz
         Sound.BUZZ -> listOf(Note(880.0, 0.0, 0.45), Note(1318.5, 0.1, 0.7))
+        // 3-2-1 vor dem Song: tiefer Glockenschlag mit Oktave darunter, damit er Gewicht hat
+        Sound.COUNT -> listOf(Note(440.0, 0.0, 0.6), Note(220.0, 0.0, 0.6, Voice.BRASS))
     }
 
     private fun build(pcm: ShortArray) = AudioTrack.Builder()

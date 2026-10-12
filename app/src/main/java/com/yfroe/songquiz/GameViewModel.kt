@@ -251,6 +251,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     val found = mutableStateListOf<FoundPlaylist>()
     var remaining by mutableStateOf(0)
         private set
+    // 3-2-1 vor jedem Song; 0 = vorbei, dann laufen Musik und Rate-Countdown
+    var intro by mutableStateOf(0)
+        private set
     // Laeuft die Hoerprobe gerade hoerbar? Steuert die drehende Schallplatte und den Equalizer.
     var playing by mutableStateOf(false)
         private set
@@ -683,6 +686,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             timer?.cancel()
             stopMusic()
             game = oldGame
+            intro = 0 // falls der naechste Song gerade im 3-2-1 war
             buzzed = oldBuzzed
             hint = oldHint
             bought = oldBought
@@ -751,6 +755,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun loadSong() {
         timer?.cancel()
         stopMusic()
+        intro = 0
         song = null
         cover = null
         year = null
@@ -766,7 +771,15 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val s = songOf(t)
         val wav = if (vocals) null else withoutVocals(s.preview)
         song = s
-        play(s.preview, wav)
+        play(s.preview, wav) // laedt schon waehrend des 3-2-1
+        // 3-2-1 vor jedem Song, fuer die Spannung. Musik und Rate-Countdown starten erst danach.
+        for (n in 3 downTo 1) {
+            intro = n
+            sound(Sfx.Sound.COUNT)
+            delay(1000)
+        }
+        intro = 0
+        startIfReady()
         startTimer()
         // Jahr und Cover laden waehrend der Song laeuft, damit beim Aufloesen alles da ist.
         lookupYear(s)
@@ -904,6 +917,20 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         null
     }
 
+    // Musik startet erst, wenn sie geladen ist und das 3-2-1 vorbei - was spaeter kommt, ruft das hier auf.
+    private fun startIfReady() {
+        val p = player ?: return
+        if (!ready || intro > 0) return
+        when {
+            background -> resumeLater = true
+            buzzed -> pausedByBuzz = true
+            else -> {
+                p.start()
+                playing = true
+            }
+        }
+    }
+
     // wav = Hoerprobe ohne Gesang aus dem Speicher, sonst wird url gestreamt.
     private fun play(url: String, wav: ByteArray?) {
         ready = false
@@ -920,11 +947,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 clipStart = if (clip > 0) Random.nextInt((it.duration - clip * 1000).coerceAtLeast(1)) else 0
                 it.seekTo(clipStart)
                 ready = true
-                when {
-                    background -> resumeLater = true
-                    buzzed -> pausedByBuzz = true // jemand hat schon vor dem ersten Ton gedrueckt
-                    else -> { it.start(); playing = true }
-                }
+                startIfReady()
                 watchClip()
             }
             setOnCompletionListener { playing = false }
