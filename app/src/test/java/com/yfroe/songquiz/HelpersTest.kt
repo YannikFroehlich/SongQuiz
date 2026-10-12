@@ -18,6 +18,12 @@ class HelpersTest {
     }
 
     @Test
+    fun songKey() {
+        assertEquals(songKey("ABBA", "Dancing Queen"), songKey("abba ", "Dancing Queen - Remastered 2014"))
+        assertFalse(songKey("ABBA", "Dancing Queen") == songKey("ABBA", "Mamma Mia"))
+    }
+
+    @Test
     fun hintFor() {
         assertEquals("B_______ R_______", hintFor("Bohemian Rhapsody"))
         assertEquals("9_ L__________", hintFor("99 Luftballons"))

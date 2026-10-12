@@ -147,6 +147,8 @@ class MainActivity : ComponentActivity() {
                     // Laufendes Spiel jederzeit beenden: Knopf oben rechts oder Zurueck-Taste, mit Rueckfrage.
                     val running = vm.screen == Screen.TURN || vm.screen == Screen.REVEAL
                     var confirmEnd by remember { mutableStateOf(false) }
+                    // Waehrend der Frage stehen Musik und Countdown, sonst verliert der Spieler Zeit.
+                    LaunchedEffect(confirmEnd) { vm.hold(confirmEnd) }
                     BackHandler(enabled = running) { confirmEnd = true }
                     BackHandler(enabled = vm.screen == Screen.STATS) { vm.newGame() }
                     if (running) {
@@ -255,6 +257,15 @@ private fun Setup(vm: GameViewModel) {
                 shape = RoundedCornerShape(18.dp),
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = playerColor(i), unfocusedBorderColor = Brand.Line),
             )
+        }
+        // Namen aus der Statistik zum Antippen, die oft Dabeigewesenen zuerst.
+        val entered = vm.names.map { it.trim().lowercase() }
+        val known = vm.stats.entries.sortedByDescending { it.value.games }.map { it.key }.filter { it.lowercase() !in entered }
+        if (known.isNotEmpty()) {
+            Text("Schon mal dabei:", style = MaterialTheme.typography.bodySmall, color = Brand.Muted)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                known.forEach { name -> ToggleChip("+ $name", false, Brand.Coral) { vm.addKnown(name) } }
+            }
         }
     }
 
@@ -1125,6 +1136,7 @@ private fun decadeLabel(d: Int) = if (d < 2000) "${d % 100}er" else "${d}er"
 @Composable
 private fun StatsScreen(vm: GameViewModel) {
     Text("Statistik", Modifier.enter(0), style = MaterialTheme.typography.headlineLarge)
+    var deleting by remember { mutableStateOf<String?>(null) }
     Section("Bestenliste", Modifier.enter(1)) {
         vm.stats.entries.sortedWith(compareByDescending<Map.Entry<String, Stats>> { it.value.wins }.thenBy { it.value.games })
             .forEach { (name, s) ->
@@ -1134,8 +1146,23 @@ private fun StatsScreen(vm: GameViewModel) {
                         "${s.wins} ${if (s.wins == 1) "Sieg" else "Siege"} · ${s.games} ${if (s.games == 1) "Spiel" else "Spiele"}",
                         color = Brand.Muted,
                     )
+                    TextButton(onClick = { deleting = name }) { Text("✕", color = Brand.Muted) }
                 }
             }
+    }
+    deleting?.let { name ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("$name löschen?") },
+            text = { Text("Siege, Spiele und Jahrzehnte von $name werden aus der Statistik entfernt.") },
+            confirmButton = {
+                TextButton({
+                    vm.deleteStats(name)
+                    deleting = null
+                }) { Text("Löschen") }
+            },
+            dismissButton = { TextButton({ deleting = null }) { Text("Abbrechen") } },
+        )
     }
     val best = bestByDecade(vm.stats)
     Section("Wer kennt welches Jahrzehnt?", Modifier.enter(2)) {

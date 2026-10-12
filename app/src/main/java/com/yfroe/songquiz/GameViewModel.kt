@@ -61,6 +61,9 @@ private val VERSION_SUFFIX = Regex(
 
 fun cleanTitle(title: String) = title.replace(VERSION_SUFFIX, "").trim()
 
+// Erkennt denselben Song unter verschiedenen Deezer-IDs: "ABBA" + "Dancing Queen - Remastered" = "abba" + "Dancing Queen".
+fun songKey(artist: String, title: String) = artist.trim().lowercase() + "|" + cleanTitle(title).lowercase()
+
 // Tipp: nur die Anfangsbuchstaben bleiben, "Billie Jean" -> "B_____ J___". (?U) damit Umlaute als Buchstaben zaehlen.
 fun hintFor(text: String) = text.replace(Regex("""(?U)\B\w"""), "_")
 
@@ -152,12 +155,16 @@ data class Stats(val games: Int = 0, val wins: Int = 0, val decades: Map<Int, Hi
 
 data class Hits(val hit: Int, val total: Int)
 
+// "anna" und "Anna " landen beim vorhandenen Eintrag "Anna".
+private fun Map<String, Stats>.keyFor(name: String) = keys.firstOrNull { it.equals(name.trim(), ignoreCase = true) } ?: name.trim()
+
 fun Map<String, Stats>.withSong(name: String, year: Int, hit: Boolean): Map<String, Stats> {
     if (name.isBlank()) return this
-    val s = this[name] ?: Stats()
+    val key = keyFor(name)
+    val s = this[key] ?: Stats()
     val d = year / 10 * 10
     val h = s.decades[d] ?: Hits(0, 0)
-    return this + (name to s.copy(decades = s.decades + (d to Hits(h.hit + if (hit) 1 else 0, h.total + 1))))
+    return this + (key to s.copy(decades = s.decades + (d to Hits(h.hit + if (hit) 1 else 0, h.total + 1))))
 }
 
 // Spielende: jeder Benannte hat ein Spiel mehr, alle mit der hoechsten Punktzahl einen Sieg.
@@ -165,8 +172,9 @@ fun Map<String, Stats>.withSong(name: String, year: Int, hit: Boolean): Map<Stri
 fun Map<String, Stats>.withGame(names: List<String>, scores: List<Int>): Map<String, Stats> {
     val best = scores.maxOrNull() ?: return this
     return this + names.indices.filter { names[it].isNotBlank() }.map { i ->
-        val s = this[names[i]] ?: Stats()
-        names[i] to s.copy(games = s.games + 1, wins = s.wins + if (scores[i] == best) 1 else 0)
+        val key = keyFor(names[i])
+        val s = this[key] ?: Stats()
+        key to s.copy(games = s.games + 1, wins = s.wins + if (scores[i] == best) 1 else 0)
     }
 }
 
@@ -310,6 +318,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private var player: MediaPlayer? = null
     private var ready = false
     private var background = false
+    private var held = false
+    private val stopped get() = background || held
     private var resumeLater = false
     private var pausedByBuzz = false
     private var clipStart = 0
@@ -422,8 +432,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     val data = getJson("https://api.deezer.com/playlist/$id/tracks?limit=2000").getJSONArray("data")
                     (0 until data.length()).map { data.getJSONObject(it) }
                         .filter { it.optBoolean("readable") && it.optString("preview").isNotEmpty() }
-                        .map { it.getLong("id") }
-                }.distinct().shuffled().let { freshFirst(it, played.toList()) }.toMutableList()
+                }
+                    // Derselbe Song unter mehreren Deezer-IDs (Single, Album, Compilation) kommt nur einmal dran.
+                    .distinctBy { songKey(it.getJSONObject("artist").getString("name"), it.optString("title_short").ifEmpty { it.getString("title") }) }
+                    .map { it.getLong("id") }
+                    .shuffled().let { freshFirst(it, played.toList()) }.toMutableList()
                 check(deck.isNotEmpty()) { "Keine abspielbaren Songs gefunden" }
                 pos = 0
                 // Hitster: wie im Original startet jeder mit einer offenen Karte, und sie zaehlt mit.
@@ -533,7 +546,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         timer = viewModelScope.launch {
             while (remaining > 0) {
                 delay(1000)
-                if (!background) {
+                if (!stopped) {
                     remaining--
                     if (remaining in 1..5) sound(Sfx.Sound.TICK)
                 }
@@ -571,15 +584,25 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // Musik pausieren, solange die App im Hintergrund ist, und danach weiterspielen.
     fun setBackground(bg: Boolean) {
         background = bg
+        applyPause()
+    }
+
+    // Solange die Frage "Spiel beenden?" offen ist, stehen Musik und Countdown.
+    fun hold(h: Boolean) {
+        held = h
+        applyPause()
+    }
+
+    // Musik pausieren, solange die App im Hintergrund ist oder angehalten, und danach weiterspielen.
+    private fun applyPause() {
         val p = player ?: return
-        if (bg && ready && p.isPlaying) {
+        if (stopped && ready && p.isPlaying) {
             p.pause()
             playing = false
             resumeLater = true
-        } else if (!bg && resumeLater) {
+        } else if (!stopped && resumeLater) {
             p.start()
             playing = true
             resumeLater = false
@@ -725,6 +748,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun showStats() {
         screen = Screen.STATS
+    }
+
+    fun deleteStats(name: String) = saveStats(stats - name)
+
+    // Name aus der Statistik uebernehmen: ins erste leere Feld, sonst als neuer Spieler (hoechstens 8).
+    fun addKnown(name: String) {
+        val i = names.indexOfFirst { it.isBlank() }
+        if (i >= 0) names[i] = name else if (names.size < 8) names += name
     }
 
     private val sfx = Sfx()
@@ -922,7 +953,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val p = player ?: return
         if (!ready || intro > 0) return
         when {
-            background -> resumeLater = true
+            stopped -> resumeLater = true
             buzzed -> pausedByBuzz = true
             else -> {
                 p.start()

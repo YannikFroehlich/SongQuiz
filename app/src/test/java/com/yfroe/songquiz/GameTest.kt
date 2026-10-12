@@ -83,6 +83,12 @@ class GameTest {
         assertEquals(1, stats.getValue("Anna").wins)
         assertEquals(2, stats.getValue("Ben").games)
         assertFalse("" in stats)
+
+        // Gross-/Kleinschreibung und Leerzeichen: gleiche Person
+        stats = stats.withGame(listOf("anna "), listOf(1)).withSong(" ANNA", 1984, hit = true)
+        assertEquals(setOf("Anna", "Ben"), stats.keys)
+        assertEquals(3, stats.getValue("Anna").games)
+        assertEquals(Hits(3, 4), stats.getValue("Anna").decades[1980])
     }
 
     @Test
