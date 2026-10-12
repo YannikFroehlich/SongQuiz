@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -474,11 +475,12 @@ private fun SlotButton(label: String, selected: Boolean, color: Color, onClick: 
 }
 
 @Composable
-private fun TimelineCard(card: Card, color: Color) {
+private fun TimelineCard(card: Card, color: Color, onClick: (() -> Unit)? = null) {
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .background(Brand.PanelHigh)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -490,7 +492,12 @@ private fun TimelineCard(card: Card, color: Color) {
                 .background(color)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
-            Text("${card.year}", color = Brand.Night, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (card.year > 0) "${card.year}" else "?",
+                color = Brand.Night,
+                fontWeight = FontWeight.Black,
+                style = MaterialTheme.typography.titleMedium,
+            )
         }
         Column(Modifier.weight(1f)) {
             Text(card.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -755,8 +762,9 @@ private fun Scoreboard(vm: GameViewModel, modifier: Modifier = Modifier) {
                 }
             }
         }
-        TextButton(onClick = vm::end, modifier = Modifier.align(Alignment.End)) {
-            Text("Spiel beenden", color = Brand.Muted)
+        Row(Modifier.align(Alignment.End)) {
+            vm.undo?.let { TextButton(onClick = it) { Text("↶ Rückgängig") } }
+            TextButton(onClick = vm::end) { Text("Spiel beenden", color = Brand.Muted) }
         }
     }
 }
@@ -795,6 +803,16 @@ private fun End(vm: GameViewModel) {
         }
     }
     BigButton("Neues Spiel", vm::newGame, Modifier.enter(8))
+    // Letzter Zug hat das Spiel beendet, war aber falsch abgehakt.
+    vm.undo?.let { TextButton(onClick = it) { Text("↶ Rückgängig") } }
+    if (vm.history.isNotEmpty()) {
+        val uri = LocalUriHandler.current
+        Section("Gespielte Songs · antippen zum Anhören", Modifier.enter(9)) {
+            vm.history.forEach { card ->
+                TimelineCard(card, Brand.Sun) { uri.openUri("https://www.deezer.com/track/${card.id}") }
+            }
+        }
+    }
 }
 
 // Siegertreppchen: 2. links, 1. in der Mitte, 3. rechts; die Saeulen wachsen nacheinander.

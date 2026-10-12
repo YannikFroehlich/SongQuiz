@@ -70,7 +70,17 @@ fun freshFirst(shuffled: List<Long>, played: List<Long>): List<Long> {
 
 class Song(val id: Long, val artist: String, val title: String, val preview: String, val deezerYear: Int?)
 
-class Card(val year: Int, val title: String, val artist: String)
+// id = Deezer-Track, fuer den Link in der Songliste am Ende. year 0 = Jahr war beim Werten noch unbekannt.
+class Card(val year: Int, val title: String, val artist: String, val id: Long)
+
+private fun cardsJson(cards: List<Card>) =
+    JSONArray(cards.map { JSONObject().put("year", it.year).put("title", it.title).put("artist", it.artist).put("id", it.id) })
+
+// optLong: Spielstaende von vor der Songliste haben noch keine id.
+private fun cardsOf(json: JSONArray) = List(json.length()) {
+    val c = json.getJSONObject(it)
+    Card(c.getInt("year"), c.getString("title"), c.getString("artist"), c.optLong("id"))
+}
 
 enum class Screen { SETUP, TURN, REVEAL, END }
 
@@ -95,6 +105,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var slot by mutableStateOf<Int?>(null)
     val scores = mutableStateListOf<Int>()
     var turn by mutableStateOf(0)
+        private set
+    // Alle gewerteten Songs dieses Spiels, fuer die Liste am Ende.
+    val history = mutableStateListOf<Card>()
+    // Nimmt das letzte Werten zurueck (falsch abgehakt). Gilt nur bis zum naechsten Aufloesen.
+    var undo by mutableStateOf<(() -> Unit)?>(null)
         private set
     var song by mutableStateOf<Song?>(null)
         private set
@@ -157,12 +172,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             .put("turn", turn)
             .put("pos", pos)
             .put("deck", JSONArray(deck))
-            .put(
-                "timelines",
-                JSONArray(timelines.map { cards ->
-                    JSONArray(cards.map { JSONObject().put("year", it.year).put("title", it.title).put("artist", it.artist) })
-                }),
-            )
+            .put("timelines", JSONArray(timelines.map(::cardsJson)))
+            .put("history", cardsJson(history))
         settings.edit().putString("game", game.toString()).apply()
     }
 
@@ -182,12 +193,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             timelines.clear()
             for (i in 0 until savedScores.length()) {
                 scores += savedScores.getInt(i)
-                val cards = savedTimelines.getJSONArray(i)
-                timelines += List(cards.length()) {
-                    val c = cards.getJSONObject(it)
-                    Card(c.getInt("year"), c.getString("title"), c.getString("artist"))
-                }
+                timelines += cardsOf(savedTimelines.getJSONArray(i))
             }
+            history.clear()
+            game.optJSONArray("history")?.let { history += cardsOf(it) }
             turn = game.getInt("turn")
             deck.isNotEmpty()
         } catch (e: JSONException) {
@@ -239,10 +248,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 }.distinct().shuffled().let { freshFirst(it, played.toList()) }.toMutableList()
                 check(deck.isNotEmpty()) { "Keine abspielbaren Songs gefunden" }
                 pos = 0
-                scores.clear()
-                repeat(names.size) { scores += 0 }
                 timelines.clear()
-                repeat(names.size) { timelines += emptyList<Card>() }
+                // Hitster: wie im Original startet jeder mit einer offenen Karte, und sie zaehlt mit.
+                repeat(names.size) { timelines += if (hitster) listOf(startCard()) else emptyList() }
+                scores.clear()
+                timelines.forEach { scores += it.size }
+                history.clear()
+                undo = null
                 turn = 0
                 saveGame()
                 screen = Screen.TURN
@@ -299,6 +311,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun reveal() {
         timer?.cancel()
+        undo = null
         screen = Screen.REVEAL
     }
 
@@ -358,23 +371,67 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             return year?.let { fitsSlot(cards.map(Card::year), slot ?: 0, it) }
         }
 
-    fun placeCard() {
-        val card = if (placedRight == true) song?.let { s -> year?.let { Card(it, s.title, s.artist) } } else null
-        if (card != null) timelines[turn] = (timelines[turn] + card).sortedBy { it.year }
-        score(if (card != null) 1 else 0)
-    }
+    fun placeCard() = score(if (placedRight == true) 1 else 0)
 
     fun score(points: Int) {
+        val back = snapshot()
+        song?.let { s ->
+            val card = Card(year ?: 0, s.title, s.artist, s.id)
+            history += card
+            // Hitster: richtig gelegt = Karte kommt in die Zeitleiste.
+            if (hitster && points > 0) timelines[turn] = (timelines[turn] + card).sortedBy { it.year }
+        }
         scores[turn] += points
         turn = (turn + 1) % scores.size
         // Ziel erst am Rundenende pruefen, damit alle gleich oft dran waren.
-        if (target > 0 && turn == 0 && scores.any { it >= target }) return end()
-        saveGame()
-        screen = Screen.TURN
-        launchJob { loadSong() }
+        if (target > 0 && turn == 0 && scores.any { it >= target }) {
+            end()
+        } else {
+            saveGame()
+            screen = Screen.TURN
+            launchJob { loadSong() }
+        }
+        undo = back
+    }
+
+    // Stand vor dem Werten. Zurueck geht es auf "Aufloesen" beim selben Song, der naechste wird verworfen.
+    private fun snapshot(): () -> Unit {
+        val oldScores = scores.toList()
+        val oldTimelines = timelines.toList()
+        val oldHistory = history.toList()
+        val oldTurn = turn
+        val oldSong = song
+        val oldCover = cover
+        val oldYear = year
+        val oldChecked = yearChecked
+        val oldSlot = slot
+        return {
+            job?.cancel()
+            timer?.cancel()
+            stopMusic()
+            scores.clear()
+            scores += oldScores
+            timelines.clear()
+            timelines += oldTimelines
+            history.clear()
+            history += oldHistory
+            turn = oldTurn
+            song = oldSong
+            cover = oldCover
+            year = oldYear
+            yearChecked = oldChecked
+            slot = oldSlot
+            undo = null
+            errorText = null
+            saveGame()
+            screen = Screen.REVEAL
+            // Jahr war beim Werten noch nicht da: Suche neu starten (meist kommt es dann aus dem Cache).
+            if (oldYear == null && oldSong != null) launchJob { lookupYear(oldSong) }
+        }
     }
 
     fun end() {
+        undo = null
         job?.cancel()
         timer?.cancel()
         stopMusic()
@@ -419,21 +476,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         cover = null
         year = null
         slot = null
-        if (pos >= deck.size) {
-            deck.shuffle()
-            pos = 0
-        }
         // Hoerprobe immer frisch holen: Deezer-Preview-Links laufen nach ein paar Minuten ab.
-        val t = getJson("https://api.deezer.com/track/${deck[pos++]}")
-        markPlayed(t.getLong("id"))
+        val t = nextTrack()
         if (t.optString("preview").isEmpty()) throw IOException("Kein Hörbeispiel - nimm einen anderen Song")
-        val s = Song(
-            id = t.getLong("id"),
-            artist = t.getJSONObject("artist").getString("name"),
-            title = cleanTitle(t.getString("title_short")),
-            preview = t.getString("preview"),
-            deezerYear = parseYear(t.optString("release_date")),
-        )
+        val s = songOf(t)
         song = s
         play(s.preview)
         startTimer()
@@ -448,22 +494,48 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         lookupYear(s)
     }
 
+    private suspend fun nextTrack(): JSONObject {
+        if (pos >= deck.size) {
+            deck.shuffle()
+            pos = 0
+        }
+        return getJson("https://api.deezer.com/track/${deck[pos++]}").also { markPlayed(it.getLong("id")) }
+    }
+
+    private fun songOf(t: JSONObject) = Song(
+        id = t.getLong("id"),
+        artist = t.getJSONObject("artist").getString("name"),
+        title = cleanTitle(t.getString("title_short")),
+        preview = t.getString("preview"),
+        deezerYear = parseYear(t.optString("release_date")),
+    )
+
+    // Jahr wie bei einem normalen Zug: gesichert, sonst laut Deezer. Ganz ohne Jahr kommt der naechste Song.
+    private suspend fun startCard(): Card {
+        repeat(5) {
+            val s = songOf(nextTrack())
+            (checkedYear(s) ?: s.deezerYear)?.let { return Card(it, s.title, s.artist, s.id) }
+        }
+        throw IOException("Keine Startkarten gefunden")
+    }
+
     private suspend fun loadImage(url: String) = withContext(Dispatchers.IO) {
         URL(url).openStream().use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
     }
 
     private suspend fun lookupYear(s: Song) {
-        val cached = years.getInt(s.id.toString(), 0)
-        if (cached > 0) {
-            year = cached
-            yearChecked = true
-            return
-        }
-        // MusicBrainz ist eine echte Datenbank und gewinnt; Gemini nur, wenn es dort keine Single gibt.
-        val found = musicBrainzYear(s) ?: geminiYear(s)
-        if (found != null) years.edit().putInt(s.id.toString(), found).apply()
+        val found = checkedYear(s)
         year = found ?: s.deezerYear
         yearChecked = found != null
+    }
+
+    // Aus dem Cache, sonst MusicBrainz, sonst Gemini. null = nur das Deezer-Jahr ist bekannt.
+    private suspend fun checkedYear(s: Song): Int? {
+        years.getInt(s.id.toString(), 0).takeIf { it > 0 }?.let { return it }
+        // MusicBrainz ist eine echte Datenbank und gewinnt; Gemini nur, wenn es dort keine Single gibt.
+        val found = musicBrainzYear(s) ?: geminiYear(s) ?: return null
+        years.edit().putInt(s.id.toString(), found).apply()
+        return found
     }
 
     // Fruehestes Erscheinungsjahr aller passenden Singles. Fuer Hits zuverlaessig; reine Albumtracks
