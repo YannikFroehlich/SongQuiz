@@ -791,7 +791,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         picked = null
         guesses.clear()
         if (announce) {
-            say(listOfNotNull("${name(turn)} ist dran.".takeIf { !buzzer && !duel }, "Bonusrunde!".takeIf { bonus }, "Stechen!".takeIf { tiebreak }).joinToString(" "))
+            say(listOfNotNull("${name(turn)} ist dran.".takeIf { !buzzer && !duel }, "Alle schätzen!".takeIf { duel },"Bonusrunde!".takeIf { bonus }, "Stechen!".takeIf { tiebreak }).joinToString(" "))
         }
         // Hoerprobe immer frisch holen: Deezer-Preview-Links laufen nach ein paar Minuten ab.
         val t = nextTrack()

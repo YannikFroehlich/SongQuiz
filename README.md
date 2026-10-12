@@ -18,8 +18,11 @@ herum. Für Teams einfach Teamnamen statt Spielernamen eintragen.
 - **Multiple Choice:** Der Spieler am Zug tippt eine von 4 Antworten (Titel und Künstler), richtig = 2
   Punkte. Die falschen Antworten sind andere Songs aus derselben Playlist. Gut für Kinder und alle, die
   wenig Musik kennen.
-- **Jahres-Duell:** Alle tippen gleichzeitig ein Jahr ein. Wer am nächsten dran ist, bekommt 1 Punkt,
-  genau getroffen 2. Gleich nah: alle.
+- **Jahres-Duell:** Alle tippen gleichzeitig ein Jahr ein, verdeckt. Wer am nächsten dran ist, bekommt
+  1 Punkt, genau getroffen 2. Gleich nah: alle.
+
+Das „ⓘ“ an jedem Modus erklärt die Regeln auch in der App. Am Ende startet „Nochmal spielen“ sofort ein
+neues Spiel mit denselben Spielern und Einstellungen.
 
 Die Hörproben von Deezer sind meist der Refrain, in dem der Titel gesungen wird. Dagegen gibt es unter
 "Regeln" Effekte: **Ohne Gesang** (Stimme in der Stereomitte herausgerechnet), **Rückwärts**, **Durch die

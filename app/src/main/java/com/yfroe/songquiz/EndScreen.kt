@@ -76,7 +76,9 @@ internal fun End(vm: GameViewModel) {
             Text("${vm.scores[i]} ${unit(vm, vm.scores[i])}", color = Brand.Muted)
         }
     }
-    BigButton("Neues Spiel", vm::newGame, Modifier.enter(8))
+    // Gleiche Spieler und Einstellungen, ohne Umweg ueber das Startmenue.
+    BigButton(if (vm.busy) "Lädt…" else "Nochmal spielen", vm::start, Modifier.enter(8), enabled = !vm.busy)
+    SoftButton("Startmenü", vm::newGame, Modifier.fillMaxWidth().enter(8))
     val context = LocalContext.current
     SoftButton("Ergebnis teilen", {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, resultText(vm))

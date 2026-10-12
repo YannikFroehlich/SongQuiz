@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,10 +25,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -100,26 +103,21 @@ internal fun Setup(vm: GameViewModel) {
 
     Section("Modus", Modifier.enter(2)) {
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            val classic = vm.mode == Mode.CLASSIC
-            ModeCard("Klassisch", "Künstler, Titel und Jahr raten", classic, Modifier.weight(1f), { vm.mode = Mode.CLASSIC }) {
-                Vinyl(spinning = classic, labelColor = Brand.Sun, modifier = Modifier.size(40.dp))
+            ModeCard(vm, Mode.CLASSIC, "Klassisch", "Künstler, Titel und Jahr raten", Modifier.weight(1f)) {
+                Vinyl(spinning = vm.mode == Mode.CLASSIC, labelColor = Brand.Sun, modifier = Modifier.size(40.dp))
             }
-            ModeCard("Hitster", "Songs in die eigene Zeitleiste legen", vm.hitster, Modifier.weight(1f), { vm.mode = Mode.HITSTER }) {
+            ModeCard(vm, Mode.HITSTER, "Hitster", "Songs in die eigene Zeitleiste legen", Modifier.weight(1f)) {
                 TimelineGlyph()
             }
         }
-        ModeCard("Buzzer", "Alle raten gleichzeitig – wer zuerst drückt, antwortet", vm.buzzer, Modifier, { vm.mode = Mode.BUZZER }) {
+        ModeCard(vm, Mode.BUZZER, "Buzzer", "Alle raten gleichzeitig – wer zuerst drückt, antwortet", Modifier) {
             Avatar("!", Brand.Coral, 40.dp)
         }
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ModeCard("Multiple Choice", "4 Antworten, eine ist richtig – auch für Nicht-Experten", vm.choice, Modifier.weight(1f), {
-                vm.mode = Mode.CHOICE
-            }) {
+            ModeCard(vm, Mode.CHOICE, "Multiple Choice", "4 Antworten, eine ist richtig – auch für Nicht-Experten", Modifier.weight(1f)) {
                 Avatar("?", Brand.Sky, 40.dp)
             }
-            ModeCard("Jahres-Duell", "Alle schätzen das Jahr, wer am nächsten dran ist, punktet", vm.duel, Modifier.weight(1f), {
-                vm.mode = Mode.DUEL
-            }) {
+            ModeCard(vm, Mode.DUEL, "Jahres-Duell", "Alle schätzen das Jahr, wer am nächsten dran ist, punktet", Modifier.weight(1f)) {
                 Avatar("±", Brand.Sun, 40.dp)
             }
         }
@@ -232,15 +230,42 @@ internal fun Setup(vm: GameViewModel) {
     if (vm.stats.isNotEmpty()) SoftButton("Statistik", vm::showStats, Modifier.fillMaxWidth().enter(5))
 }
 
+// Spielregeln hinter dem "ⓘ" jeder Modus-Karte, fuer Gaeste, die das Spiel noch nicht kennen.
+private val RULES = mapOf(
+    Mode.CLASSIC to "Der Spieler am Zug rät Künstler, Titel und Jahr. Nach „Auflösen“ wird abgehakt, was stimmte: " +
+        "je 1 Punkt, Jahr exakt +1. Wer das Jahr vorher eintippt, bekommt es von der App gewertet. " +
+        "Der Tipp zeigt die Anfangsbuchstaben und kostet 1 Punkt.",
+    Mode.HITSTER to "Jeder baut eine Zeitleiste und legt den Song an die passende Stelle. Start mit einer Karte und " +
+        "2 Tokens. Titel und Künstler genannt: +1 Token (höchstens 5). Vor dem Auflösen darf jeder andere für 1 Token " +
+        "klauen: Namen tippen, dann einen anderen Platz. Liegt der Spieler am Zug falsch und der Klauer richtig, " +
+        "bekommt der Klauer die Karte. Für 3 Tokens gibt es die Karte ohne Raten. Punkte = Karten.",
+    Mode.BUZZER to "Alle hören gleichzeitig. Wer den Song erkennt, drückt auf seinen Namen – die Musik stoppt, und er " +
+        "sagt Künstler, Titel und Jahr. Weiß er es doch nicht, ist er für diesen Song raus und die anderen dürfen wieder.",
+    Mode.CHOICE to "Der Spieler am Zug tippt eine von 4 Antworten an. Richtig: 2 Punkte. Die falschen Antworten sind " +
+        "andere Songs aus derselben Playlist.",
+    Mode.DUEL to "Alle tippen gleichzeitig ein Jahr ein, verdeckt. Wer am nächsten dran ist, bekommt 1 Punkt, genau " +
+        "getroffen 2. Sind mehrere gleich nah, punkten alle.",
+)
+
 @Composable
 private fun ModeCard(
+    vm: GameViewModel,
+    mode: Mode,
     title: String,
     subtitle: String,
-    selected: Boolean,
     modifier: Modifier,
-    onClick: () -> Unit,
     icon: @Composable () -> Unit,
 ) {
+    val selected = vm.mode == mode
+    var showRules by remember { mutableStateOf(false) }
+    if (showRules) {
+        AlertDialog(
+            onDismissRequest = { showRules = false },
+            title = { Text(title) },
+            text = { Text(RULES.getValue(mode)) },
+            confirmButton = { TextButton({ showRules = false }) { Text("OK") } },
+        )
+    }
     val shape = RoundedCornerShape(22.dp)
     val border by animateColorAsState(if (selected) Brand.Coral else Brand.Line, label = "modeBorder")
     val bg by animateColorAsState(if (selected) Brand.Coral.copy(alpha = 0.16f) else Brand.PanelHigh, label = "modeBg")
@@ -250,11 +275,23 @@ private fun ModeCard(
             .clip(shape)
             .background(bg)
             .border(2.dp, border, shape)
-            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .selectable(selected, role = Role.RadioButton, onClick = { vm.mode = mode })
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        icon()
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            icon()
+            Spacer(Modifier.weight(1f))
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClickLabel = "Regeln") { showRules = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("ⓘ", color = Brand.Muted, fontSize = 20.sp)
+            }
+        }
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Brand.Muted)
     }

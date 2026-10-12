@@ -60,11 +60,18 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+// Punkte statt Ziffern, aber kein Passwort-Feld: Das wuerde der Passwort-Manager speichern wollen.
+private val Hidden = VisualTransformation { TransformedText(AnnotatedString("•".repeat(it.length)), OffsetMapping.Identity) }
 
 @Composable
 internal fun Turn(vm: GameViewModel) {
@@ -220,7 +227,7 @@ internal fun Turn(vm: GameViewModel) {
         }
     }
 
-    // Jahres-Duell: jeder tippt sein Jahr in sein Feld.
+    // Jahres-Duell: jeder tippt sein Jahr in sein Feld, verdeckt, damit beim Herumreichen keiner abschreibt.
     if (vm.duel && live) {
         vm.scores.indices.forEach { i ->
             OutlinedTextField(
@@ -231,6 +238,7 @@ internal fun Turn(vm: GameViewModel) {
                 leadingIcon = { Avatar(initial(vm, i), playerColor(i), 32.dp) },
                 singleLine = true,
                 shape = RoundedCornerShape(18.dp),
+                visualTransformation = Hidden,
                 // "Weiter" springt ins naechste Feld.
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = playerColor(i), unfocusedBorderColor = Brand.Line),
