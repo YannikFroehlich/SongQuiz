@@ -77,6 +77,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var countdown by mutableStateOf(30) // Sekunden zum Raten, 0 = aus
     var remaining by mutableStateOf(0)
         private set
+    // Laeuft die Hoerprobe gerade hoerbar? Steuert die drehende Schallplatte und den Equalizer.
+    var playing by mutableStateOf(false)
+        private set
     // Hitster-Modus: jeder baut eine Zeitleiste; Punkte = Anzahl Karten.
     var hitster by mutableStateOf(false)
     val timelines = mutableStateListOf<List<Card>>()
@@ -228,7 +231,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun replay() {
-        if (ready) player?.run { seekTo(0); start() }
+        if (ready) player?.run { seekTo(0); start(); playing = true }
     }
 
     // Musik pausieren, solange die App im Hintergrund ist, und danach weiterspielen.
@@ -237,9 +240,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val p = player ?: return
         if (bg && ready && p.isPlaying) {
             p.pause()
+            playing = false
             resumeLater = true
         } else if (!bg && resumeLater) {
             p.start()
+            playing = true
             resumeLater = false
         }
     }
@@ -398,8 +403,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             setDataSource(url)
             setOnPreparedListener {
                 ready = true
-                if (background) resumeLater = true else it.start()
+                if (background) resumeLater = true else { it.start(); playing = true }
             }
+            setOnCompletionListener { playing = false }
             setOnErrorListener { _, _, _ ->
                 errorText = "Song konnte nicht abgespielt werden - nimm einen anderen"
                 true
@@ -412,6 +418,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         player?.release()
         player = null
         ready = false
+        playing = false
         resumeLater = false
     }
 

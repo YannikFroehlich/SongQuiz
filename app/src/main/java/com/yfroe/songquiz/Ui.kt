@@ -1,0 +1,482 @@
+package com.yfroe.songquiz
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.random.Random
+
+// Farben aus dem App-Icon (Schallplatte, Koralle, Gelb) plus Partyfarben fuer die Spieler.
+object Brand {
+    val Night = Color(0xFF0D0D15)
+    val Panel = Color(0xFF181826)
+    val PanelHigh = Color(0xFF242437)
+    val Line = Color(0xFF35354E)
+    val Coral = Color(0xFFFF4D6D)
+    val Pink = Color(0xFFF15BB5)
+    val Sun = Color(0xFFFFD166)
+    val Orange = Color(0xFFFF9F1C)
+    val Mint = Color(0xFF06D6A0)
+    val Sky = Color(0xFF4CC9F0)
+    val Violet = Color(0xFF9B5DE5)
+    val Text = Color(0xFFF5F2EA)
+    val Muted = Color(0xFF9C9AB3)
+    val Wrong = Color(0xFFFF6B6B)
+}
+
+private val playerColors = listOf(
+    Brand.Coral, Brand.Sun, Brand.Mint, Brand.Sky, Brand.Violet, Brand.Orange, Brand.Pink, Color(0xFFB5E48C),
+)
+
+fun playerColor(i: Int) = playerColors[i % playerColors.size]
+
+// Verlauf pro Playlist-Kachel; eigene Playlists rotieren durch dieselben Paare.
+private val tileGradients = listOf(
+    listOf(Brand.Coral, Brand.Violet),
+    listOf(Brand.Pink, Brand.Violet),
+    listOf(Brand.Sky, Brand.Violet),
+    listOf(Brand.Sun, Brand.Orange),
+    listOf(Brand.Mint, Brand.Sky),
+)
+
+fun tileGradient(i: Int) = tileGradients[i % tileGradients.size]
+
+// Immer dunkel: Das Design lebt von der Schallplatte auf Nachtblau.
+@Composable
+fun SongQuizTheme(content: @Composable () -> Unit) {
+    val base = Typography()
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Brand.Coral,
+            onPrimary = Color.White,
+            secondary = Brand.Sun,
+            onSecondary = Brand.Night,
+            tertiary = Brand.Mint,
+            background = Brand.Night,
+            onBackground = Brand.Text,
+            surface = Brand.Panel,
+            onSurface = Brand.Text,
+            surfaceVariant = Brand.PanelHigh,
+            onSurfaceVariant = Brand.Muted,
+            outline = Brand.Line,
+            outlineVariant = Brand.Line,
+            error = Brand.Wrong,
+        ),
+        typography = base.copy(
+            displayLarge = base.displayLarge.copy(fontWeight = FontWeight.Black),
+            displayMedium = base.displayMedium.copy(fontWeight = FontWeight.Black),
+            displaySmall = base.displaySmall.copy(fontWeight = FontWeight.Black),
+            headlineLarge = base.headlineLarge.copy(fontWeight = FontWeight.Black),
+            headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.Bold),
+            titleLarge = base.titleLarge.copy(fontWeight = FontWeight.Bold),
+        ),
+    ) {
+        // Ohne Surface waere die Standard-Textfarbe schwarz - auf Nachtblau unsichtbar.
+        CompositionLocalProvider(LocalContentColor provides Brand.Text, content = content)
+    }
+}
+
+// Langsam wandernde Farbflecken; die Hauptfarbe folgt dem Spieler, der dran ist.
+@Composable
+fun AnimatedBackground(accent: Color, content: @Composable BoxScope.() -> Unit) {
+    val phase = rememberInfiniteTransition(label = "bg").animateFloat(
+        initialValue = 0f,
+        targetValue = (2 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(18000, easing = LinearEasing)),
+        label = "phase",
+    )
+    val tint by animateColorAsState(accent, tween(900), label = "tint")
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Brand.Night)
+            .drawBehind {
+                val a = phase.value
+                glow(tint, Offset(size.width * (0.2f + 0.15f * cos(a)), size.height * (0.1f + 0.06f * sin(a))), size.width)
+                glow(Brand.Violet, Offset(size.width * (0.95f + 0.08f * sin(a)), size.height * (0.55f + 0.08f * cos(a))), size.width * 0.9f)
+                glow(Brand.Sky, Offset(size.width * (0.1f + 0.1f * sin(a + 2f)), size.height * (0.98f + 0.04f * cos(a))), size.width * 0.8f)
+            },
+        content = content,
+    )
+}
+
+private fun DrawScope.glow(color: Color, center: Offset, radius: Float) =
+    drawCircle(Brush.radialGradient(listOf(color.copy(alpha = 0.26f), Color.Transparent), center, radius), radius, center)
+
+// Schallplatte wie im App-Icon. Dreht sich, solange Musik laeuft; optional mit Countdown-Ring.
+@Composable
+fun Vinyl(
+    spinning: Boolean,
+    labelColor: Color,
+    modifier: Modifier = Modifier,
+    progress: Float? = null,
+    warn: Boolean = false,
+    label: String = "?",
+) {
+    val angle = remember { Animatable(0f) }
+    LaunchedEffect(spinning) {
+        while (spinning) {
+            angle.snapTo(angle.value % 360f)
+            angle.animateTo(angle.value + 360f, tween(2400, easing = LinearEasing))
+        }
+    }
+    val pulse = rememberInfiniteTransition(label = "pulse").animateFloat(
+        initialValue = 1f,
+        targetValue = 1.04f,
+        animationSpec = infiniteRepeatable(tween(420), RepeatMode.Reverse),
+        label = "pulse",
+    )
+    val ring by animateFloatAsState(progress ?: 0f, tween(950, easing = LinearEasing), label = "ring")
+    val measurer = rememberTextMeasurer()
+    Box(
+        modifier
+            .aspectRatio(1f)
+            .graphicsLayer {
+                if (warn) {
+                    scaleX = pulse.value
+                    scaleY = pulse.value
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (progress != null) {
+            Canvas(Modifier.fillMaxSize()) {
+                val stroke = 10.dp.toPx()
+                val topLeft = Offset(stroke / 2, stroke / 2)
+                val arcSize = Size(size.width - stroke, size.height - stroke)
+                drawArc(Color.White.copy(alpha = 0.08f), 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
+                drawArc(
+                    brush = if (warn) SolidColor(Brand.Wrong) else Brush.sweepGradient(listOf(Brand.Sun, Brand.Coral, Brand.Sun)),
+                    startAngle = -90f,
+                    sweepAngle = 360f * ring,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(stroke, cap = StrokeCap.Round),
+                )
+            }
+        }
+        val disc = Modifier
+            .fillMaxSize()
+            .padding(if (progress != null) 20.dp else 0.dp)
+        Canvas(disc.graphicsLayer { rotationZ = angle.value }) {
+            drawRecord(labelColor)
+            val r = size.minDimension / 2
+            val text = measurer.measure(label, TextStyle(fontSize = (r * 0.42f).toSp(), fontWeight = FontWeight.Black, color = Brand.Night))
+            drawText(text, topLeft = Offset(center.x - text.size.width / 2, center.y - text.size.height / 2))
+        }
+        // Lichtreflex dreht nicht mit, so sieht die Drehung echt aus.
+        Canvas(disc) {
+            drawCircle(
+                Brush.sweepGradient(
+                    listOf(
+                        Color.Transparent, Color.White.copy(alpha = 0.10f), Color.Transparent, Color.Transparent,
+                        Color.White.copy(alpha = 0.06f), Color.Transparent, Color.Transparent,
+                    ),
+                ),
+                size.minDimension / 2,
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawRecord(labelColor: Color) {
+    val r = size.minDimension / 2
+    drawCircle(Brush.radialGradient(listOf(Color(0xFF2A2A34), Color(0xFF08080C)), center, r), r)
+    for (i in 0 until 16) {
+        drawCircle(
+            Color.White.copy(alpha = if (i % 3 == 0) 0.07f else 0.035f),
+            r * (0.40f + i * 0.036f),
+            style = Stroke(1.dp.toPx()),
+        )
+    }
+    drawCircle(labelColor, r * 0.33f)
+    drawCircle(Color.White.copy(alpha = 0.3f), r * 0.27f, style = Stroke(1.dp.toPx()))
+}
+
+// Kleine springende Balken neben "laeuft gerade".
+@Composable
+fun Equalizer(active: Boolean, color: Color, modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "eq")
+    val bars = List(4) { i ->
+        transition.animateFloat(
+            initialValue = 0.2f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(260 + i * 110, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "bar$i",
+        )
+    }
+    Canvas(modifier.size(26.dp, 22.dp)) {
+        val w = size.width / (bars.size * 2 - 1)
+        bars.forEachIndexed { i, bar ->
+            val h = size.height * (if (active) bar.value else 0.2f)
+            drawRoundRect(color, Offset(i * 2 * w, size.height - h), Size(w, h), CornerRadius(w / 2))
+        }
+    }
+}
+
+// Grosser Verlaufsknopf, der beim Druecken leicht nachgibt.
+@Composable
+fun BigButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    colors: List<Color> = listOf(Brand.Coral, Brand.Pink),
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.95f else 1f, spring(dampingRatio = 0.5f), label = "press")
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                alpha = if (enabled) 1f else 0.35f
+            }
+            .clip(CircleShape)
+            .background(Brush.horizontalGradient(colors))
+            .clickable(interaction, ripple(color = Color.White), enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
+    }
+}
+
+@Composable
+fun SoftButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    Box(
+        modifier
+            .graphicsLayer { alpha = if (enabled) 1f else 0.35f }
+            .height(52.dp)
+            .clip(CircleShape)
+            .background(Brand.PanelHigh)
+            .border(1.dp, Brand.Line, CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = Brand.Text, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+fun RoundButton(text: String, onClick: () -> Unit, enabled: Boolean = true, size: Dp = 44.dp) {
+    Box(
+        Modifier
+            .graphicsLayer { alpha = if (enabled) 1f else 0.35f }
+            .size(size)
+            .clip(CircleShape)
+            .background(Brand.PanelHigh)
+            .border(1.dp, Brand.Line, CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = Brand.Text, style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+@Composable
+fun Section(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(28.dp)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Brand.Panel.copy(alpha = 0.88f))
+            .border(1.dp, Brand.Line.copy(alpha = 0.6f), shape)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text(title.uppercase(), style = MaterialTheme.typography.labelLarge, color = Brand.Muted, letterSpacing = 2.sp)
+        content()
+    }
+}
+
+@Composable
+fun Avatar(letter: String, color: Color, size: Dp, ring: Boolean = false) {
+    Box(
+        Modifier
+            .size(size)
+            .then(if (ring) Modifier.border(2.dp, Color.White, CircleShape).padding(3.dp) else Modifier)
+            .clip(CircleShape)
+            .background(Brush.linearGradient(listOf(color, color.copy(alpha = 0.7f)))),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(letter, color = Brand.Night, fontWeight = FontWeight.Black, fontSize = (size.value * 0.42f).sp)
+    }
+}
+
+// Einzelauswahl als Segmentleiste, z.B. Countdown oder Punkteziel.
+@Composable
+fun <T> Choices(options: List<Pair<String, T>>, selected: T, onSelect: (T) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(CircleShape)
+            .background(Brand.PanelHigh)
+            .padding(4.dp),
+    ) {
+        options.forEach { (label, value) ->
+            val on = value == selected
+            val bg by animateColorAsState(if (on) Brand.Coral else Color.Transparent, label = "choice")
+            Box(
+                Modifier
+                    .weight(1f)
+                    .clip(CircleShape)
+                    .background(bg)
+                    .selectable(on, role = Role.RadioButton) { onSelect(value) }
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    color = if (on) Color.White else Brand.Text,
+                    fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+// An/Aus-Pille fuer "Was wurde erraten?", huepft beim Einschalten.
+@Composable
+fun ToggleChip(label: String, on: Boolean, color: Color, onToggle: () -> Unit) {
+    val bg by animateColorAsState(if (on) color else Brand.PanelHigh, label = "toggle")
+    val scale by animateFloatAsState(if (on) 1.06f else 1f, spring(dampingRatio = 0.4f), label = "toggleScale")
+    Box(
+        Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .background(bg)
+            .toggleable(on, role = Role.Checkbox) { onToggle() }
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+    ) {
+        Text((if (on) "✓ " else "") + label, color = if (on) Brand.Night else Brand.Text, fontWeight = FontWeight.Bold)
+    }
+}
+
+// Einblenden von unten, gestaffelt nach index - fuer die Elemente eines Bildschirms.
+@Composable
+fun Modifier.enter(index: Int): Modifier {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val p by animateFloatAsState(
+        if (shown) 1f else 0f,
+        tween(450, delayMillis = 70 * index, easing = FastOutSlowInEasing),
+        label = "enter",
+    )
+    return graphicsLayer {
+        alpha = p
+        translationY = (1 - p) * 40.dp.toPx()
+    }
+}
+
+private class Piece(
+    val x: Float, val offset: Float, val speed: Float, val wobble: Float,
+    val spin: Float, val color: Color, val w: Float, val h: Float,
+)
+
+// Endlos fallendes Konfetti fuer den Siegerbildschirm.
+@Composable
+fun Confetti(modifier: Modifier = Modifier) {
+    val pieces = remember {
+        List(140) {
+            Piece(
+                x = Random.nextFloat(), offset = Random.nextFloat(), speed = 0.6f + Random.nextFloat() * 0.8f,
+                wobble = 1f + Random.nextFloat() * 2f, spin = Random.nextFloat() * 4f - 2f,
+                color = playerColor(Random.nextInt(8)), w = 6f + Random.nextFloat() * 6f, h = 10f + Random.nextFloat() * 8f,
+            )
+        }
+    }
+    var seconds by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        val start = withFrameNanos { it }
+        while (true) withFrameNanos { seconds = (it - start) / 1e9f }
+    }
+    Canvas(modifier) {
+        pieces.forEach { p ->
+            val progress = (seconds * p.speed / 4f + p.offset) % 1f
+            val y = -40f + progress * (size.height + 80f)
+            val x = p.x * size.width + sin(progress * 2 * PI.toFloat() * p.wobble) * 24.dp.toPx()
+            rotate(progress * 360f * p.spin * 3, Offset(x, y)) {
+                drawRect(p.color, Offset(x - p.w.dp.toPx() / 2, y - p.h.dp.toPx() / 2), Size(p.w.dp.toPx(), p.h.dp.toPx()))
+            }
+        }
+    }
+}

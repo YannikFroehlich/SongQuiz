@@ -1,46 +1,59 @@
 package com.yfroe.songquiz
 
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,42 +61,77 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     private val vm: GameViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Immer dunkles Design, also immer helle Symbole in Status- und Navigationsleiste.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         setContent {
-            val dark = isSystemInDarkTheme()
-            val colors = when {
-                Build.VERSION.SDK_INT >= 31 && dark -> dynamicDarkColorScheme(this)
-                Build.VERSION.SDK_INT >= 31 -> dynamicLightColorScheme(this)
-                dark -> darkColorScheme()
-                else -> lightColorScheme()
-            }
-            MaterialTheme(colorScheme = colors) {
-                Surface(Modifier.fillMaxSize()) {
-                    Column(
-                        Modifier
-                            .safeDrawingPadding()
-                            .verticalScroll(rememberScrollState())
-                            .padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        when (vm.screen) {
-                            Screen.SETUP -> Setup(vm)
-                            Screen.TURN -> Turn(vm)
-                            Screen.REVEAL -> Reveal(vm)
-                            Screen.END -> End(vm)
+            SongQuizTheme {
+                val accent = if (vm.screen == Screen.SETUP || vm.scores.isEmpty()) Brand.Coral else playerColor(vm.turn)
+                AnimatedBackground(accent) {
+                    AnimatedContent(
+                        targetState = vm.screen,
+                        transitionSpec = {
+                            (fadeIn(tween(400)) + scaleIn(tween(400), initialScale = 0.96f)) togetherWith fadeOut(tween(180))
+                        },
+                        label = "screen",
+                    ) { screen ->
+                        Column(
+                            Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .safeDrawingPadding()
+                                .padding(horizontal = 20.dp, vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            when (screen) {
+                                Screen.SETUP -> Setup(vm)
+                                Screen.TURN -> Turn(vm)
+                                Screen.REVEAL -> Reveal(vm)
+                                Screen.END -> End(vm)
+                            }
+                            vm.errorText?.let { ErrorBanner(it) }
                         }
-                        vm.errorText?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     }
+                    if (vm.screen == Screen.END) Confetti(Modifier.fillMaxSize())
+                    // Abdeckung unter der Statusleiste, damit gescrollter Inhalt nicht unter die Uhr rutscht.
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .windowInsetsTopHeight(WindowInsets.statusBars)
+                            .background(Brand.Night.copy(alpha = 0.9f)),
+                    )
                 }
             }
         }
@@ -100,115 +148,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable
-private fun Setup(vm: GameViewModel) {
-    Text("Song-Quiz", style = MaterialTheme.typography.displaySmall)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Spieler", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        OutlinedButton(onClick = { vm.names.removeAt(vm.names.lastIndex) }, enabled = vm.names.size > 1) { Text("−") }
-        Text("${vm.names.size}", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleLarge)
-        OutlinedButton(onClick = { vm.names += "" }, enabled = vm.names.size < 8) { Text("+") }
-    }
-    vm.names.forEachIndexed { i, name ->
-        OutlinedTextField(
-            value = name,
-            onValueChange = { vm.names[i] = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Spieler ${i + 1}") },
-            singleLine = true,
-        )
-    }
-    Text("Playlist", style = MaterialTheme.typography.titleMedium)
-    vm.playlists.forEachIndexed { i, (label, _) ->
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .selectable(selected = vm.playlist == i, onClick = { vm.playlist = i }),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(selected = vm.playlist == i, onClick = null)
-            Text(label, Modifier.weight(1f).padding(start = 8.dp))
-            if (i >= PLAYLISTS.size) TextButton(onClick = { vm.removePlaylist(i) }) { Text("✕") }
-        }
-    }
-    // Feld leert sich, sobald die Playlist dazukam; bei einem Fehler bleibt der Link zum Korrigieren stehen.
-    var link by remember(vm.playlists.size) { mutableStateOf("") }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
-            value = link,
-            onValueChange = { link = it },
-            modifier = Modifier.weight(1f),
-            label = { Text("Eigene Deezer-Playlist (Link)") },
-            singleLine = true,
-        )
-        OutlinedButton(onClick = { vm.addPlaylist(link) }, enabled = link.isNotBlank() && !vm.busy) { Text("+") }
-    }
-    Text("Modus", style = MaterialTheme.typography.titleMedium)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = !vm.hitster, onClick = { vm.hitster = false }, label = { Text("Klassisch") })
-        FilterChip(selected = vm.hitster, onClick = { vm.hitster = true }, label = { Text("Hitster (Zeitleiste)") })
-    }
-    Text("Countdown zum Raten", style = MaterialTheme.typography.titleMedium)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(0, 15, 30, 45, 60).forEach { s ->
-            FilterChip(selected = vm.countdown == s, onClick = { vm.countdown = s }, label = { Text(if (s == 0) "Aus" else "$s s") })
-        }
-    }
-    Text(if (vm.hitster) "Karten zum Sieg" else "Punkteziel", style = MaterialTheme.typography.titleMedium)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(5, 10, 15, 20, 0).forEach { t ->
-            FilterChip(selected = vm.target == t, onClick = { vm.target = t }, label = { Text(if (t == 0) "Ohne" else "$t") })
-        }
-    }
-    Button(onClick = vm::start, modifier = Modifier.fillMaxWidth(), enabled = !vm.busy) {
-        Text(if (vm.busy) "Lädt…" else "Spiel starten")
-    }
-}
+// Anfangsbuchstabe fuer den Avatar; ohne Namen die Spielernummer.
+private fun initial(vm: GameViewModel, i: Int) = vm.names[i].trim().take(1).uppercase().ifEmpty { "${i + 1}" }
 
-@Composable
-private fun Turn(vm: GameViewModel) {
-    val cards = if (vm.hitster) vm.timelines[vm.turn] else emptyList()
-    Text("${vm.name(vm.turn)} ist dran", style = MaterialTheme.typography.headlineLarge)
-    if (vm.song == null && vm.errorText == null) CircularProgressIndicator()
-    else Text(
-        when {
-            !vm.hitster -> "♪ Künstler, Titel und Jahr raten!"
-            cards.isEmpty() -> "♪ Erste Karte – sie kommt auf jeden Fall in deine Zeitleiste."
-            else -> "♪ Wo gehört der Song in deine Zeitleiste? Platz wählen, dann auflösen."
-        },
-        style = MaterialTheme.typography.titleMedium,
-    )
-    if (vm.countdown > 0 && vm.song != null) {
-        Text(
-            "⏱ ${vm.remaining} s",
-            style = MaterialTheme.typography.headlineMedium,
-            color = if (vm.remaining <= 5) MaterialTheme.colorScheme.error else Color.Unspecified,
-        )
-        LinearProgressIndicator(progress = { vm.remaining / vm.countdown.toFloat() }, modifier = Modifier.fillMaxWidth())
-    }
-    val canReveal = vm.song != null && (cards.isEmpty() || vm.slot != null)
-    Button(onClick = vm::reveal, modifier = Modifier.fillMaxWidth().height(64.dp), enabled = canReveal) {
-        Text("Auflösen", style = MaterialTheme.typography.titleLarge)
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = vm::replay, modifier = Modifier.weight(1f), enabled = vm.song != null) {
-            Text("Nochmal hören")
-        }
-        OutlinedButton(onClick = vm::skip, modifier = Modifier.weight(1f)) { Text("Anderer Song") }
-    }
-    if (cards.isNotEmpty()) {
-        Text("Zeitleiste von ${vm.name(vm.turn)}", style = MaterialTheme.typography.titleMedium)
-        for (i in 0..cards.size) {
-            val label = slotLabel(cards, i)
-            if (vm.slot == i) {
-                Button(onClick = { vm.slot = i }, modifier = Modifier.fillMaxWidth()) { Text(label) }
-            } else {
-                OutlinedButton(onClick = { vm.slot = i }, modifier = Modifier.fillMaxWidth()) { Text(label) }
-            }
-            if (i < cards.size) CardRow(cards[i])
-        }
-    }
-    Scores(vm)
+// "1 Punkt", "3 Punkte" bzw. "1 Karte", "3 Karten"
+private fun unit(vm: GameViewModel, n: Int) = when {
+    vm.hitster -> if (n == 1) "Karte" else "Karten"
+    else -> if (n == 1) "Punkt" else "Punkte"
 }
 
 private fun slotLabel(cards: List<Card>, i: Int) = when (i) {
@@ -217,136 +163,690 @@ private fun slotLabel(cards: List<Card>, i: Int) = when (i) {
     else -> "zwischen ${cards[i - 1].year} und ${cards[i].year}"
 }
 
+// ---------- Start ----------
+
 @Composable
-private fun CardRow(card: Card) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("${card.year}", Modifier.padding(end = 16.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+private fun Setup(vm: GameViewModel) {
+    Row(
+        Modifier.fillMaxWidth().enter(0),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Vinyl(spinning = true, labelColor = Brand.Sun, modifier = Modifier.size(76.dp))
         Column {
-            Text(card.title, style = MaterialTheme.typography.bodyLarge)
-            Text(card.artist, style = MaterialTheme.typography.bodySmall)
+            Text(
+                "Song-Quiz",
+                style = MaterialTheme.typography.displaySmall.copy(brush = Brush.linearGradient(listOf(Brand.Coral, Brand.Sun))),
+            )
+            Text("Das Musik-Partyspiel", color = Brand.Muted)
+        }
+    }
+
+    Section("Spieler", Modifier.enter(1)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("${vm.names.size} Spieler", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            RoundButton("−", { vm.names.removeAt(vm.names.lastIndex) }, enabled = vm.names.size > 1)
+            RoundButton("+", { vm.names += "" }, enabled = vm.names.size < 8)
+        }
+        vm.names.forEachIndexed { i, name ->
+            OutlinedTextField(
+                value = name,
+                onValueChange = { vm.names[i] = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("Spieler ${i + 1}") },
+                leadingIcon = { Avatar(initial(vm, i), playerColor(i), 32.dp) },
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = playerColor(i), unfocusedBorderColor = Brand.Line),
+            )
+        }
+    }
+
+    Section("Modus", Modifier.enter(2)) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ModeCard("Klassisch", "Künstler, Titel und Jahr raten", !vm.hitster, Modifier.weight(1f), { vm.hitster = false }) {
+                Vinyl(spinning = !vm.hitster, labelColor = Brand.Sun, modifier = Modifier.size(40.dp))
+            }
+            ModeCard("Hitster", "Songs in die eigene Zeitleiste legen", vm.hitster, Modifier.weight(1f), { vm.hitster = true }) {
+                TimelineGlyph()
+            }
+        }
+    }
+
+    Section("Playlist", Modifier.enter(3)) {
+        FlowRow(
+            maxItemsInEachRow = 2,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            vm.playlists.forEachIndexed { i, (label, _) ->
+                PlaylistTile(
+                    label = label,
+                    custom = i >= PLAYLISTS.size,
+                    selected = vm.playlist == i,
+                    colors = tileGradient(i),
+                    modifier = Modifier.weight(1f),
+                    onSelect = { vm.playlist = i },
+                    onRemove = { vm.removePlaylist(i) },
+                )
+            }
+        }
+        // Feld leert sich, sobald die Playlist dazukam; bei einem Fehler bleibt der Link zum Korrigieren stehen.
+        var link by remember(vm.playlists.size) { mutableStateOf("") }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                value = link,
+                onValueChange = { link = it },
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("Eigene Deezer-Playlist (Link)") },
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Brand.Line),
+            )
+            RoundButton("+", { vm.addPlaylist(link) }, enabled = link.isNotBlank() && !vm.busy, size = 56.dp)
+        }
+    }
+
+    Section("Regeln", Modifier.enter(4)) {
+        Text("Countdown zum Raten", style = MaterialTheme.typography.titleSmall)
+        Choices(listOf("Aus" to 0, "15 s" to 15, "30 s" to 30, "45 s" to 45, "60 s" to 60), vm.countdown) { vm.countdown = it }
+        Text(if (vm.hitster) "Karten zum Sieg" else "Punkte zum Sieg", style = MaterialTheme.typography.titleSmall)
+        Choices(listOf("5" to 5, "10" to 10, "15" to 15, "20" to 20, "Endlos" to 0), vm.target) { vm.target = it }
+    }
+
+    BigButton(if (vm.busy) "Lädt…" else "Spiel starten", vm::start, Modifier.enter(5), enabled = !vm.busy)
+}
+
+@Composable
+private fun ModeCard(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+    icon: @Composable () -> Unit,
+) {
+    val shape = RoundedCornerShape(22.dp)
+    val border by animateColorAsState(if (selected) Brand.Coral else Brand.Line, label = "modeBorder")
+    val bg by animateColorAsState(if (selected) Brand.Coral.copy(alpha = 0.16f) else Brand.PanelHigh, label = "modeBg")
+    Column(
+        modifier
+            .fillMaxHeight()
+            .clip(shape)
+            .background(bg)
+            .border(2.dp, border, shape)
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        icon()
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Brand.Muted)
+    }
+}
+
+// Mini-Zeitleiste als Symbol fuer den Hitster-Modus.
+@Composable
+private fun TimelineGlyph() {
+    Canvas(Modifier.size(40.dp)) {
+        val base = size.height * 0.88f
+        val w = size.width / 4.4f
+        drawLine(Brand.Muted, Offset(0f, base), Offset(size.width, base), 2.dp.toPx(), StrokeCap.Round)
+        listOf(Brand.Sky, Brand.Sun, Brand.Coral).forEachIndexed { i, c ->
+            val h = size.height * (0.4f + 0.18f * i)
+            drawRoundRect(c, Offset(i * w * 1.6f, base - h - 3.dp.toPx()), Size(w, h), CornerRadius(4.dp.toPx()))
         }
     }
 }
 
 @Composable
+private fun PlaylistTile(
+    label: String,
+    custom: Boolean,
+    selected: Boolean,
+    colors: List<Color>,
+    modifier: Modifier,
+    onSelect: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val shape = RoundedCornerShape(20.dp)
+    val scale by animateFloatAsState(if (selected) 1f else 0.95f, spring(dampingRatio = 0.6f), label = "tile")
+    Box(
+        modifier
+            .height(80.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                alpha = if (selected) 1f else 0.8f
+            }
+            .clip(shape)
+            .background(Brush.linearGradient(colors))
+            .then(if (selected) Modifier.border(3.dp, Color.White, shape) else Modifier)
+            .selectable(selected, role = Role.RadioButton, onClick = onSelect)
+            .padding(14.dp),
+    ) {
+        Text(
+            label,
+            Modifier.align(Alignment.BottomStart),
+            color = Color.White,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Black,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (custom) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.3f))
+                    .clickable(role = Role.Button, onClick = onRemove),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("✕", color = Color.White, fontSize = 14.sp)
+            }
+        }
+    }
+}
+
+// ---------- Raten ----------
+
+@Composable
+private fun Turn(vm: GameViewModel) {
+    val color = playerColor(vm.turn)
+    val cards = if (vm.hitster) vm.timelines[vm.turn] else emptyList()
+    val timed = vm.countdown > 0 && vm.song != null
+    val warn = timed && vm.remaining <= 5
+
+    PlayerHeader(initial(vm, vm.turn), vm.name(vm.turn), color, Modifier.enter(0))
+
+    Vinyl(
+        spinning = vm.playing,
+        labelColor = color,
+        modifier = Modifier.fillMaxWidth(0.8f).enter(1),
+        progress = if (timed) vm.remaining / vm.countdown.toFloat() else null,
+        warn = warn,
+    )
+
+    if (timed) {
+        AnimatedContent(
+            targetState = vm.remaining,
+            transitionSpec = { (slideInVertically { -it } + fadeIn()) togetherWith (slideOutVertically { it } + fadeOut()) },
+            label = "seconds",
+        ) { s ->
+            Text(
+                "$s s",
+                style = MaterialTheme.typography.displaySmall,
+                color = if (s <= 5) Brand.Wrong else Brand.Text,
+            )
+        }
+    }
+
+    Row(
+        Modifier.enter(2),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Equalizer(vm.playing, color)
+        Text(
+            when {
+                vm.song == null -> "Song wird geladen…"
+                !vm.hitster -> "Künstler, Titel und Jahr raten!"
+                cards.isEmpty() -> "Erste Karte – sie kommt sicher in deine Zeitleiste."
+                else -> "Wo gehört der Song in deine Zeitleiste?"
+            },
+            style = MaterialTheme.typography.titleMedium,
+        )
+    }
+
+    BigButton(
+        "Auflösen",
+        vm::reveal,
+        Modifier.enter(3),
+        enabled = vm.song != null && (cards.isEmpty() || vm.slot != null),
+    )
+    Row(Modifier.enter(4), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        SoftButton("↺  Nochmal hören", vm::replay, Modifier.weight(1f), enabled = vm.song != null)
+        SoftButton("Anderer Song  ›", vm::skip, Modifier.weight(1f))
+    }
+
+    if (cards.isNotEmpty()) {
+        Section("Zeitleiste von ${vm.name(vm.turn)}", Modifier.enter(5)) {
+            for (i in 0..cards.size) {
+                SlotButton(slotLabel(cards, i), vm.slot == i, color) { vm.slot = i }
+                if (i < cards.size) TimelineCard(cards[i], color)
+            }
+        }
+    }
+    Scoreboard(vm, Modifier.enter(6))
+}
+
+@Composable
+private fun PlayerHeader(letter: String, name: String, color: Color, modifier: Modifier) {
+    Row(
+        modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Avatar(letter, color, 56.dp, ring = true)
+        Column {
+            Text("AM ZUG", style = MaterialTheme.typography.labelLarge, color = Brand.Muted, letterSpacing = 2.sp)
+            Text(name, style = MaterialTheme.typography.headlineLarge, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+// Ablageplatz zwischen zwei Karten: gestrichelt, ausgewaehlt in Spielerfarbe.
+@Composable
+private fun SlotButton(label: String, selected: Boolean, color: Color, onClick: () -> Unit) {
+    val bg by animateColorAsState(if (selected) color else Color.Transparent, label = "slot")
+    val height by animateDpAsState(if (selected) 54.dp else 42.dp, label = "slotHeight")
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .drawBehind {
+                if (!selected) {
+                    drawRoundRect(
+                        Brand.Line,
+                        cornerRadius = CornerRadius(14.dp.toPx()),
+                        style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f))),
+                    )
+                }
+            }
+            .selectable(selected, role = Role.RadioButton, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            if (selected) "▼  Hier einordnen · $label" else "+  $label",
+            color = if (selected) Brand.Night else Brand.Muted,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        )
+    }
+}
+
+@Composable
+private fun TimelineCard(card: Card, color: Color) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Brand.PanelHigh)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(color)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+            Text("${card.year}", color = Brand.Night, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(card.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(card.artist, style = MaterialTheme.typography.bodySmall, color = Brand.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+// ---------- Aufloesen ----------
+
+@Composable
 private fun Reveal(vm: GameViewModel) {
     val song = vm.song ?: return
+    val color = playerColor(vm.turn)
+    FlipCover(song, vm, color)
+    Text(
+        song.title,
+        Modifier.enter(1),
+        style = MaterialTheme.typography.headlineMedium,
+        textAlign = TextAlign.Center,
+    )
+    Text(song.artist, Modifier.enter(2), style = MaterialTheme.typography.titleLarge, color = Brand.Muted, textAlign = TextAlign.Center)
+    YearDisplay(vm, song, Modifier.enter(3))
+    Column(
+        Modifier.fillMaxWidth().enter(4),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (vm.hitster) HitsterResult(vm) else ClassicScoring(vm, song, color)
+    }
+    Scoreboard(vm, Modifier.enter(5))
+}
+
+// Die Schallplatte dreht sich um und wird zum Album-Cover.
+@Composable
+private fun FlipCover(song: Song, vm: GameViewModel, color: Color) {
+    val flip = remember(song) { Animatable(0f) }
+    LaunchedEffect(song) {
+        delay(150)
+        flip.animateTo(180f, tween(800, easing = FastOutSlowInEasing))
+    }
+    Box(
+        Modifier
+            .size(240.dp)
+            .graphicsLayer {
+                rotationY = flip.value
+                cameraDistance = 14f * density
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (flip.value < 90f) {
+            Vinyl(spinning = false, labelColor = color, modifier = Modifier.fillMaxSize())
+        } else {
+            val shape = RoundedCornerShape(22.dp)
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { rotationY = 180f }
+                    .shadow(28.dp, shape, ambientColor = color, spotColor = color)
+                    .clip(shape)
+                    .background(Brand.PanelHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                val cover = vm.cover
+                if (cover != null) {
+                    Image(cover, contentDescription = "Album-Cover", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                } else {
+                    Vinyl(spinning = false, labelColor = color, modifier = Modifier.fillMaxSize(0.7f), label = "♪")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun YearDisplay(vm: GameViewModel, song: Song, modifier: Modifier) {
+    var editing by remember(song) { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (editing) {
+            var text by remember { mutableStateOf(vm.year?.toString() ?: "") }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it.filter(Char::isDigit).take(4) },
+                    modifier = Modifier.weight(1f),
+                    label = { Text("Richtiges Jahr") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(18.dp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+                RoundButton("OK", { parseYear(text)?.let { vm.correctYear(it); editing = false } }, enabled = parseYear(text) != null, size = 56.dp)
+            }
+        } else {
+            RollingYear(vm.year, Modifier.clickable { editing = true })
+            Text(
+                when {
+                    vm.year == null -> "Jahr wird gesucht…"
+                    vm.yearChecked -> "Jahr antippen zum Korrigieren"
+                    else -> "Jahr laut Deezer – kann abweichen. Antippen zum Korrigieren"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = Brand.Muted,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+// Das Jahr rattert wie ein Zaehlwerk auf den richtigen Wert.
+@Composable
+private fun RollingYear(year: Int?, modifier: Modifier) {
+    val shown = remember { Animatable(1950f) }
+    LaunchedEffect(year) {
+        if (year != null) shown.animateTo(year.toFloat(), tween(1100, easing = FastOutSlowInEasing))
+    }
+    Text(
+        if (year == null) "····" else shown.value.roundToInt().toString(),
+        modifier,
+        style = MaterialTheme.typography.displayLarge.copy(brush = Brush.linearGradient(listOf(Brand.Sun, Brand.Orange))),
+    )
+}
+
+@Composable
+private fun ClassicScoring(vm: GameViewModel, song: Song, color: Color) {
     var artistOk by remember(song) { mutableStateOf(false) }
     var titleOk by remember(song) { mutableStateOf(false) }
     var yearOk by remember(song) { mutableStateOf(false) }
     var yearExact by remember(song) { mutableStateOf(false) }
 
-    vm.cover?.let {
-        Image(it, contentDescription = "Album-Cover", modifier = Modifier.size(220.dp).clip(RoundedCornerShape(12.dp)))
-    }
-    Text(song.title, style = MaterialTheme.typography.headlineMedium)
-    Text(song.artist, style = MaterialTheme.typography.titleLarge)
-    var editing by remember(song) { mutableStateOf(false) }
-    if (editing) {
-        var text by remember { mutableStateOf(vm.year?.toString() ?: "") }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it.filter(Char::isDigit).take(4) },
-                modifier = Modifier.weight(1f),
-                label = { Text("Richtiges Jahr") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            )
-            Button(onClick = { parseYear(text)?.let { vm.correctYear(it); editing = false } }, enabled = parseYear(text) != null) {
-                Text("OK")
-            }
+    Text("Was hat ${vm.name(vm.turn)} erraten?", style = MaterialTheme.typography.titleMedium)
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        ToggleChip("Künstler", artistOk, color) { artistOk = !artistOk }
+        ToggleChip("Titel", titleOk, color) { titleOk = !titleOk }
+        ToggleChip("Jahr ±1", yearOk, color) {
+            yearOk = !yearOk
+            if (!yearOk) yearExact = false
         }
-    } else {
-        Text(
-            vm.year?.toString() ?: "Jahr wird gesucht…",
-            Modifier.clickable { editing = true },
-            style = MaterialTheme.typography.displaySmall,
-        )
-        if (vm.year != null) {
-            Text(
-                if (vm.yearChecked) "Jahr antippen zum Korrigieren" else "Jahr laut Deezer – kann abweichen. Antippen zum Korrigieren",
-                style = MaterialTheme.typography.bodySmall,
-            )
+        // Bonus: exaktes Jahr zaehlt zusaetzlich zu "Jahr ±1", also max. 4 Punkte pro Song.
+        ToggleChip("Jahr exakt +1", yearExact, Brand.Sun) {
+            yearExact = !yearExact
+            if (yearExact) yearOk = true
         }
     }
-    if (vm.hitster) {
-        val cards = vm.timelines[vm.turn]
-        if (cards.isNotEmpty()) {
-            Text(
-                "Gelegt: " + (vm.slot?.let { slotLabel(cards, it) } ?: "kein Platz – Zeit abgelaufen"),
-                style = MaterialTheme.typography.titleMedium,
-            )
-        }
-        // Rechnet bei einer Jahr-Korrektur automatisch neu, weil placedRight am Jahr haengt.
-        val right = vm.placedRight
-        Text(
-            when (right) {
-                null -> "Warte auf das Jahr…"
-                true -> "✓ Richtig! Die Karte kommt in die Zeitleiste."
-                false -> "✗ Falsch – die Karte ist weg."
-            },
-            style = MaterialTheme.typography.titleLarge,
-            color = when (right) {
-                true -> MaterialTheme.colorScheme.primary
-                false -> MaterialTheme.colorScheme.error
-                null -> Color.Unspecified
-            },
-        )
-        Button(onClick = vm::placeCard, modifier = Modifier.fillMaxWidth().height(64.dp), enabled = right != null) {
-            Text("Weiter", style = MaterialTheme.typography.titleLarge)
-        }
-    } else {
-        Text("Was hat ${vm.name(vm.turn)} erraten?", style = MaterialTheme.typography.titleMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = artistOk, onClick = { artistOk = !artistOk }, label = { Text("Künstler") })
-            FilterChip(selected = titleOk, onClick = { titleOk = !titleOk }, label = { Text("Titel") })
-            FilterChip(
-                selected = yearOk,
-                onClick = { yearOk = !yearOk; if (!yearOk) yearExact = false },
-                label = { Text("Jahr ±1") },
-            )
-            // Bonus: exaktes Jahr zaehlt zusaetzlich zu "Jahr ±1", also max. 4 Punkte pro Song.
-            FilterChip(
-                selected = yearExact,
-                onClick = { yearExact = !yearExact; if (yearExact) yearOk = true },
-                label = { Text("Jahr exakt +1") },
-            )
-        }
-        val points = listOf(artistOk, titleOk, yearOk, yearExact).count { it }
-        Button(onClick = { vm.score(points) }, modifier = Modifier.fillMaxWidth().height(64.dp)) {
-            Text("Weiter (+$points)", style = MaterialTheme.typography.titleLarge)
-        }
-    }
-    Scores(vm)
+    val points = listOf(artistOk, titleOk, yearOk, yearExact).count { it }
+    BigButton("Weiter  +$points", { vm.score(points) })
 }
 
 @Composable
-private fun Scores(vm: GameViewModel) {
-    HorizontalDivider()
-    if (vm.target > 0) Text("Ziel: ${vm.target} ${unit(vm)}", style = MaterialTheme.typography.bodySmall)
-    vm.scores.forEachIndexed { i, score ->
-        Row(Modifier.fillMaxWidth()) {
-            Text(vm.name(i), Modifier.weight(1f), fontWeight = if (i == vm.turn) FontWeight.Bold else null)
-            Text("$score", fontWeight = if (i == vm.turn) FontWeight.Bold else null)
+private fun HitsterResult(vm: GameViewModel) {
+    val cards = vm.timelines[vm.turn]
+    if (cards.isNotEmpty()) {
+        Text(
+            "Gelegt: " + (vm.slot?.let { slotLabel(cards, it) } ?: "kein Platz – Zeit abgelaufen"),
+            style = MaterialTheme.typography.titleMedium,
+            color = Brand.Muted,
+        )
+    }
+    // Rechnet bei einer Jahr-Korrektur automatisch neu, weil placedRight am Jahr haengt.
+    val right = vm.placedRight
+    val haptic = LocalHapticFeedback.current
+    LaunchedEffect(right) {
+        if (right != null) haptic.performHapticFeedback(if (right) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
+    }
+    AnimatedContent(
+        targetState = right,
+        transitionSpec = {
+            (scaleIn(spring(dampingRatio = 0.45f, stiffness = 300f), initialScale = 0.3f) + fadeIn()) togetherWith fadeOut()
+        },
+        label = "result",
+    ) { r ->
+        when (r) {
+            null -> Text("Warte auf das Jahr…", color = Brand.Muted)
+            true -> ResultBadge("✓", "Richtig!", "Die Karte kommt in die Zeitleiste.", Brand.Mint, shake = false)
+            false -> ResultBadge("✗", "Falsch!", "Die Karte ist weg.", Brand.Wrong, shake = true)
         }
     }
-    TextButton(onClick = vm::end) { Text("Spiel beenden") }
+    BigButton("Weiter", vm::placeCard, enabled = right != null)
 }
+
+@Composable
+private fun ResultBadge(symbol: String, title: String, text: String, color: Color, shake: Boolean) {
+    val offset = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        if (shake) {
+            repeat(3) {
+                offset.animateTo(12f, tween(45))
+                offset.animateTo(-12f, tween(45))
+            }
+            offset.animateTo(0f, tween(45))
+        }
+    }
+    val shape = RoundedCornerShape(24.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .graphicsLayer { translationX = offset.value * density }
+            .clip(shape)
+            .background(color.copy(alpha = 0.16f))
+            .border(2.dp, color, shape)
+            .padding(18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Box(Modifier.size(52.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
+            Text(symbol, color = Brand.Night, fontWeight = FontWeight.Black, fontSize = 28.sp)
+        }
+        Column {
+            Text(title, style = MaterialTheme.typography.titleLarge, color = color)
+            Text(text)
+        }
+    }
+}
+
+// ---------- Punktestand ----------
+
+@Composable
+private fun Scoreboard(vm: GameViewModel, modifier: Modifier = Modifier) {
+    val best = vm.scores.maxOrNull() ?: 0
+    val goal = if (vm.target > 0) vm.target else maxOf(best, 1)
+    Section(if (vm.target > 0) "Stand · Ziel ${vm.target} ${unit(vm, vm.target)}" else "Stand", modifier) {
+        vm.scores.forEachIndexed { i, score ->
+            val color = playerColor(i)
+            val fill by animateFloatAsState(
+                (score / goal.toFloat()).coerceIn(0f, 1f),
+                spring(dampingRatio = 0.7f, stiffness = 120f),
+                label = "fill",
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Avatar(initial(vm, i), color, 36.dp, ring = i == vm.turn && vm.screen != Screen.END)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        vm.name(i) + if (score > 0 && score == best) "  👑" else "",
+                        fontWeight = if (i == vm.turn) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(Brand.PanelHigh)) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(fill)
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .background(Brush.horizontalGradient(listOf(color.copy(alpha = 0.6f), color))),
+                        )
+                    }
+                }
+                AnimatedContent(
+                    targetState = score,
+                    transitionSpec = { (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut()) },
+                    label = "score",
+                ) { s ->
+                    Text("$s", style = MaterialTheme.typography.titleLarge, color = color)
+                }
+            }
+        }
+        TextButton(onClick = vm::end, modifier = Modifier.align(Alignment.End)) {
+            Text("Spiel beenden", color = Brand.Muted)
+        }
+    }
+}
+
+// ---------- Ende ----------
 
 @Composable
 private fun End(vm: GameViewModel) {
-    Text("Ergebnis", style = MaterialTheme.typography.displaySmall)
+    val order = vm.scores.indices.sortedByDescending { vm.scores[it] }
     val best = vm.scores.maxOrNull() ?: 0
-    val winners = vm.scores.indices.filter { vm.scores[it] == best }
+    val winners = order.filter { vm.scores[it] == best }
+
+    Text("🏆", Modifier.enter(0), fontSize = 72.sp)
     Text(
         winners.joinToString(" & ") { vm.name(it) } + if (winners.size > 1) " gewinnen!" else " gewinnt!",
-        style = MaterialTheme.typography.headlineMedium,
+        Modifier.enter(1),
+        style = MaterialTheme.typography.headlineLarge.copy(brush = Brush.linearGradient(listOf(Brand.Sun, Brand.Coral))),
+        textAlign = TextAlign.Center,
     )
-    vm.scores.indices.sortedByDescending { vm.scores[it] }.forEachIndexed { place, i ->
-        Text("${place + 1}. ${vm.name(i)} – ${vm.scores[i]} ${unit(vm)}", style = MaterialTheme.typography.titleLarge)
+    Podium(order.take(3), vm)
+    order.drop(3).forEachIndexed { k, i ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .enter(4 + k)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Brand.Panel)
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("${k + 4}.", color = Brand.Muted, fontWeight = FontWeight.Bold)
+            Avatar(initial(vm, i), playerColor(i), 32.dp)
+            Text(vm.name(i), Modifier.weight(1f))
+            Text("${vm.scores[i]} ${unit(vm, vm.scores[i])}", color = Brand.Muted)
+        }
     }
-    Button(onClick = vm::newGame, modifier = Modifier.fillMaxWidth()) { Text("Neues Spiel") }
+    BigButton("Neues Spiel", vm::newGame, Modifier.enter(8))
 }
 
-private fun unit(vm: GameViewModel) = if (vm.hitster) "Karten" else "Punkte"
+// Siegertreppchen: 2. links, 1. in der Mitte, 3. rechts; die Saeulen wachsen nacheinander.
+@Composable
+private fun Podium(top: List<Int>, vm: GameViewModel) {
+    val slots = listOfNotNull(
+        top.getOrNull(1)?.let { it to 2 },
+        top.getOrNull(0)?.let { it to 1 },
+        top.getOrNull(2)?.let { it to 3 },
+    )
+    Row(
+        Modifier.fillMaxWidth().height(290.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        slots.forEach { (player, place) ->
+            val color = playerColor(player)
+            val grow = remember { Animatable(0f) }
+            LaunchedEffect(Unit) {
+                delay(250L * (3 - place) + 200)
+                grow.animateTo(
+                    when (place) {
+                        1 -> 1f
+                        2 -> 0.7f
+                        else -> 0.48f
+                    },
+                    spring(dampingRatio = 0.55f, stiffness = 90f),
+                )
+            }
+            Column(
+                Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Avatar(initial(vm, player), color, if (place == 1) 60.dp else 46.dp, ring = place == 1)
+                Text(vm.name(player), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${vm.scores[player]} ${unit(vm, vm.scores[player])}", style = MaterialTheme.typography.bodySmall, color = Brand.Muted)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(140.dp * grow.value)
+                        .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                        .background(Brush.verticalGradient(listOf(color, color.copy(alpha = 0.3f)))),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Text("$place", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.headlineMedium, color = Brand.Night)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ErrorBanner(text: String) {
+    val shape = RoundedCornerShape(16.dp)
+    Text(
+        text,
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Brand.Wrong.copy(alpha = 0.15f))
+            .border(1.dp, Brand.Wrong, shape)
+            .padding(14.dp),
+        color = Brand.Wrong,
+    )
+}
