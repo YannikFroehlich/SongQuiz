@@ -62,6 +62,10 @@ import kotlin.math.roundToInt
 
 @Composable
 internal fun Reveal(vm: GameViewModel) {
+    // Beim Wechsel blendet dieser Bildschirm noch aus, waehrend schon der naechste Song laedt. Ohne die Pruefung
+    // wuerde er mit dessen Stand rechnen: Hitster/Multiple Choice "falsch" samt Ton, am Spielende ein Platz
+    // gegen die Zeitleiste des Naechsten.
+    if (vm.screen != Screen.REVEAL) return
     val song = vm.song ?: return
     val color = vm.answering?.let(::playerColor) ?: Brand.Coral
     FlipCover(song, vm, color)
