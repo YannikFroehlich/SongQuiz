@@ -92,7 +92,13 @@ internal fun Turn(vm: GameViewModel) {
     val warn = timed && vm.remaining <= 5
 
     if (who != null) {
-        PlayerHeader(initial(vm, who), vm.name(who), color, Modifier.enter(0), if (vm.buzzer) "ANTWORTET" else "AM ZUG")
+        // Gemischt: dazu der Modus des Spielers, damit klar ist, wie gespielt wird.
+        val label = when {
+            vm.buzzer -> "ANTWORTET"
+            vm.mode == Mode.MIXED -> "AM ZUG · " + PLAYER_MODES.first { it.second == vm.playMode }.first.uppercase()
+            else -> "AM ZUG"
+        }
+        PlayerHeader(initial(vm, who), vm.name(who), color, Modifier.enter(0), label)
     } else {
         Text(
             if (vm.duel) "Alle schätzen!" else "Wer weiß es?",
@@ -262,7 +268,7 @@ internal fun Turn(vm: GameViewModel) {
     }
 
     // Klassisch: Jahr vorher eintippen, dann wertet die App das Jahr beim Aufloesen selbst.
-    if (vm.mode == Mode.CLASSIC && live) {
+    if (vm.playMode == Mode.CLASSIC && live) {
         val keyboard = LocalSoftwareKeyboardController.current
         OutlinedTextField(
             value = vm.guess,
@@ -313,7 +319,7 @@ internal fun Turn(vm: GameViewModel) {
         SoftButton("Karte kaufen · 3 Token", vm::buyCard, Modifier.fillMaxWidth().enter(4), enabled = live && vm.year != null)
     }
     val song = vm.song
-    if (vm.mode == Mode.CLASSIC && song != null && live) {
+    if (vm.playMode == Mode.CLASSIC && song != null && live) {
         if (vm.hint) {
             Text(
                 hintFor(song.artist) + "\n" + hintFor(song.title),

@@ -236,7 +236,7 @@ private fun ClassicScoring(vm: GameViewModel, song: Song, color: Color) {
     })
 }
 
-// Multiple Choice: richtig = 2 Punkte. Die Antwort steht fest, also gleich Ton und Vibration.
+// Multiple Choice: richtig = 2 Punkte (Gemischt: 3). Die Antwort steht fest, also gleich Ton und Vibration.
 @Composable
 private fun ChoiceResult(vm: GameViewModel) {
     val right = vm.picked != null && vm.picked == vm.rightOption
@@ -251,7 +251,7 @@ private fun ChoiceResult(vm: GameViewModel) {
     } else {
         ResultBadge("✗", "Leider falsch", tipped, Brand.Wrong, shake = true)
     }
-    val points = if (right) 2 else 0
+    val points = if (right) vm.choicePoints else 0
     if (vm.bonus) Text("★ Bonusrunde: doppelte Punkte", color = Brand.Sun, fontWeight = FontWeight.Bold)
     BigButton("Weiter  +${if (vm.bonus) 2 * points else points}", { vm.score(points) })
 }

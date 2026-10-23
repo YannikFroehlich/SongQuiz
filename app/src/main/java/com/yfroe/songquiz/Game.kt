@@ -325,5 +325,6 @@ enum class Screen { SETUP, TURN, REVEAL, END, STATS }
 // CHOICE: der Spieler am Zug tippt eine von 4 Antworten. DUEL: alle schaetzen das Jahr, der Naechste punktet.
 // SNIPPET ("Intro" in der App): die Hoerprobe laeuft erst 1 s, dann immer laenger, fuer immer weniger Punkte.
 // PIXEL ("Cover" in der App): das Album-Cover erst grob verpixelt, dann immer schaerfer, Musik erst beim Aufloesen.
-enum class Mode { CLASSIC, HITSTER, BUZZER, CHOICE, DUEL, SNIPPET, PIXEL }
+// MIXED ("Gemischt" in der App): jeder Spieler spielt CLASSIC, CHOICE, SNIPPET oder PIXEL, reihum.
+enum class Mode { CLASSIC, HITSTER, BUZZER, CHOICE, DUEL, SNIPPET, PIXEL, MIXED }
 

@@ -89,6 +89,7 @@ internal fun Setup(vm: GameViewModel) {
                 shape = RoundedCornerShape(18.dp),
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = playerColor(i), unfocusedBorderColor = Brand.Line),
             )
+            if (vm.mode == Mode.MIXED) Choices(PLAYER_MODES, vm.playerMode(i)) { vm.setPlayerMode(i, it) }
         }
         // Namen aus der Statistik zum Antippen, die oft Dabeigewesenen zuerst.
         val entered = vm.names.map { it.trim().lowercase() }
@@ -110,8 +111,13 @@ internal fun Setup(vm: GameViewModel) {
                 TimelineGlyph()
             }
         }
-        ModeCard(vm, Mode.BUZZER, "Buzzer", "Alle raten gleichzeitig – wer zuerst drückt, antwortet", Modifier) {
-            Avatar("!", Brand.Coral, 40.dp)
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ModeCard(vm, Mode.BUZZER, "Buzzer", "Alle raten gleichzeitig – wer zuerst drückt, antwortet", Modifier.weight(1f)) {
+                Avatar("!", Brand.Coral, 40.dp)
+            }
+            ModeCard(vm, Mode.MIXED, "Gemischt", "Jeder seinen Modus – Kinder Multiple Choice, Profis Intro", Modifier.weight(1f)) {
+                Avatar("⇄", Brand.Pink, 40.dp)
+            }
         }
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ModeCard(vm, Mode.CHOICE, "Multiple Choice", "4 Antworten, eine ist richtig – auch für Nicht-Experten", Modifier.weight(1f)) {
@@ -203,12 +209,13 @@ internal fun Setup(vm: GameViewModel) {
         Text("Songs (Hits = bekanntere Hälfte jeder Playlist)", style = MaterialTheme.typography.titleSmall)
         Choices(listOf("Alle" to false, "Nur Hits" to true), vm.hitsOnly) { vm.hitsOnly = it }
         // Im Intro bestimmen die Stufen, wie lange die Hoerprobe laeuft. Im Cover-Modus laeuft Musik erst beim Aufloesen.
-        if (!vm.stepped) {
+        // Nach vm.mode, nicht vm.pixel usw.: Die richten sich bei Gemischt nach dem Spieler am Zug.
+        if (vm.mode != Mode.SNIPPET && vm.mode != Mode.PIXEL) {
             Text("Hörprobe (kurz = zufällige Stelle im Song)", style = MaterialTheme.typography.titleSmall)
             Choices(listOf("Ganz" to 0, "10 s" to 10, "5 s" to 5), vm.clip) { vm.clip = it }
         }
         // Die Hoerproben sind meist der Refrain, in dem der Titel gesungen wird. Als Chips, weil die Namen lang sind.
-        if (!vm.pixel) {
+        if (vm.mode != Mode.PIXEL) {
             Text("Effekt (Titel schwerer zu hören, beim Auflösen im Original)", style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(
@@ -264,7 +271,13 @@ private val RULES = mapOf(
     Mode.PIXEL to "Der Spieler am Zug sieht das Album-Cover des Songs, grob verpixelt, und rät den Künstler. Erkannt: " +
         "4 Punkte. Sonst „Schärfer“: mehr Details für 3, 2 und 1 Punkt. Die Musik läuft erst beim Auflösen. " +
         "Der Countdown beginnt bei jeder Stufe neu.",
+    Mode.MIXED to "Jeder wählt unter seinem Namen seinen Modus: Klassisch, Multiple Choice, Intro oder Cover – Kinder " +
+        "zum Beispiel Multiple Choice, Musikprofis Intro. Reihum spielt jeder nach den Regeln seines Modus. Damit es " +
+        "fair bleibt, bringt Multiple Choice hier 3 Punkte statt 2, die anderen Modi gehen bis 4.",
 )
+
+// Gemischt: diese Modi kann jeder Spieler fuer sich waehlen, mit kurzem Namen fuer die Auswahl.
+internal val PLAYER_MODES = listOf("Klassisch" to Mode.CLASSIC, "Choice" to Mode.CHOICE, "Intro" to Mode.SNIPPET, "Cover" to Mode.PIXEL)
 
 @Composable
 private fun ModeCard(

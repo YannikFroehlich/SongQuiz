@@ -26,6 +26,9 @@ herum. Für Teams einfach Teamnamen statt Spielernamen eintragen.
 - **Cover:** Der Spieler am Zug sieht das Album-Cover grob verpixelt und rät den Künstler. Erkannt = 4 Punkte,
   mit „Schärfer“ 3, 2 und 1 Punkt. Die Musik läuft erst beim Auflösen. Sampler-Cover verraten nichts, dann
   einfach „Anderer Song“.
+- **Gemischt:** Jeder wählt unter seinem Namen seinen Modus: Klassisch, Multiple Choice, Intro oder Cover,
+  etwa Kinder Multiple Choice und Musikprofis Intro. Reihum spielt jeder nach seinen Regeln. Multiple Choice
+  bringt hier 3 Punkte statt 2, damit es mit den anderen Modi (bis 4) mithält.
 
 Das „ⓘ“ an jedem Modus erklärt die Regeln auch in der App. Am Ende startet „Nochmal spielen“ sofort ein
 neues Spiel mit denselben Spielern und Einstellungen.

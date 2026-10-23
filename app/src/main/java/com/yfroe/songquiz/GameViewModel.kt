@@ -76,13 +76,25 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var playing by mutableStateOf(false)
         private set
     var mode by mutableStateOf(Mode.CLASSIC)
+    // Gemischt: Modus pro Spieler (Index wie names). Fehlt einer, z.B. mitten im Spiel dazugekommen: Klassisch.
+    val playerModes = mutableStateListOf<Mode>()
+    fun playerMode(i: Int) = playerModes.getOrElse(i) { Mode.CLASSIC }
+    fun setPlayerMode(i: Int, m: Mode) {
+        while (playerModes.size <= i) playerModes += Mode.CLASSIC
+        playerModes[i] = m
+    }
+    // Nach diesen Regeln wird gerade gespielt: bei Gemischt die des Spielers am Zug.
+    val playMode get() = if (mode == Mode.MIXED) playerMode(turn) else mode
     // Hitster-Modus: jeder baut eine Zeitleiste; Punkte = Anzahl Karten.
     val hitster get() = mode == Mode.HITSTER
     val buzzer get() = mode == Mode.BUZZER
-    val choice get() = mode == Mode.CHOICE
+    val choice get() = playMode == Mode.CHOICE
     val duel get() = mode == Mode.DUEL
-    val snippet get() = mode == Mode.SNIPPET
-    val pixel get() = mode == Mode.PIXEL
+    val snippet get() = playMode == Mode.SNIPPET
+    val pixel get() = playMode == Mode.PIXEL
+    // Gemischt: Multiple Choice bringt 3 statt 2, damit es mit den anderen (bis 4) mithaelt. Bei 4 Antworten trifft
+    // auch Raten oft, darum nicht ganz 4.
+    val choicePoints get() = if (mode == Mode.MIXED) 3 else 2
     // Intro und Cover: in Stufen raten, jede zeigt mehr und bringt weniger Punkte.
     val stepped get() = snippet || pixel
     // Multiple Choice: 4 Antworten (Titel, Kuenstler), rightOption ist die richtige, picked die getippte.
@@ -186,6 +198,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         countdown = settings.getInt("countdown", countdown)
         // "hitster": Einstellung von vor dem Buzzer-Modus
         mode = Mode.valueOf(settings.getString("mode", null) ?: if (settings.getBoolean("hitster", false)) "HITSTER" else "CLASSIC")
+        playerModes += settings.getString("player_modes", "")!!.split(',').mapNotNull { m -> Mode.entries.firstOrNull { it.name == m } }
         sounds = settings.getBoolean("sounds", sounds)
         clip = settings.getInt("clip", clip)
         // "vocals": Einstellung von vor den Effekten
@@ -236,6 +249,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             .putInt("target", target)
             .putInt("countdown", countdown)
             .putString("mode", mode.name)
+            .putString("player_modes", playerModes.joinToString(",") { it.name })
             .putBoolean("sounds", sounds)
             .putInt("clip", clip)
             .putString("effect", effect.name)
@@ -729,6 +743,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (names.size <= 1) return
         val answeringNow = i == answering
         names.removeAt(i)
+        if (i < playerModes.size) playerModes.removeAt(i)
         game = game.without(i)
         fun shift(p: Int) = if (p > i) p - 1 else p
         val oldChallenges = challenges.toMap()
