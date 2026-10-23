@@ -110,8 +110,13 @@ internal fun Setup(vm: GameViewModel) {
                 TimelineGlyph()
             }
         }
-        ModeCard(vm, Mode.BUZZER, "Buzzer", "Alle raten gleichzeitig – wer zuerst drückt, antwortet", Modifier) {
-            Avatar("!", Brand.Coral, 40.dp)
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ModeCard(vm, Mode.BUZZER, "Buzzer", "Alle raten gleichzeitig – wer zuerst drückt, antwortet", Modifier.weight(1f)) {
+                Avatar("!", Brand.Coral, 40.dp)
+            }
+            ModeCard(vm, Mode.SNIPPET, "Intro", "Erst 1 Sekunde, dann immer mehr – je früher erkannt, desto mehr Punkte", Modifier.weight(1f)) {
+                Avatar("1s", Brand.Mint, 40.dp)
+            }
         }
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ModeCard(vm, Mode.CHOICE, "Multiple Choice", "4 Antworten, eine ist richtig – auch für Nicht-Experten", Modifier.weight(1f)) {
@@ -194,8 +199,11 @@ internal fun Setup(vm: GameViewModel) {
         Choices(listOf("Aus" to 0, "15 s" to 15, "30 s" to 30, "45 s" to 45, "60 s" to 60), vm.countdown) { vm.countdown = it }
         Text("Songs (Hits = bekanntere Hälfte jeder Playlist)", style = MaterialTheme.typography.titleSmall)
         Choices(listOf("Alle" to false, "Nur Hits" to true), vm.hitsOnly) { vm.hitsOnly = it }
-        Text("Hörprobe (kurz = zufällige Stelle im Song)", style = MaterialTheme.typography.titleSmall)
-        Choices(listOf("Ganz" to 0, "10 s" to 10, "5 s" to 5), vm.clip) { vm.clip = it }
+        // Im Intro bestimmen die Stufen, wie lange die Hoerprobe laeuft.
+        if (!vm.snippet) {
+            Text("Hörprobe (kurz = zufällige Stelle im Song)", style = MaterialTheme.typography.titleSmall)
+            Choices(listOf("Ganz" to 0, "10 s" to 10, "5 s" to 5), vm.clip) { vm.clip = it }
+        }
         // Die Hoerproben sind meist der Refrain, in dem der Titel gesungen wird. Als Chips, weil die Namen lang sind.
         Text("Effekt (Titel schwerer zu hören, beim Auflösen im Original)", style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -245,6 +253,9 @@ private val RULES = mapOf(
         "andere Songs aus derselben Playlist.",
     Mode.DUEL to "Alle tippen gleichzeitig ein Jahr ein, verdeckt. Wer am nächsten dran ist, bekommt 1 Punkt, genau " +
         "getroffen 2. Sind mehrere gleich nah, punkten alle.",
+    Mode.SNIPPET to "Der Spieler am Zug hört erst 1 Sekunde vom Anfang der Hörprobe. Erkennt er den Titel, gibt es " +
+        "4 Punkte. Sonst „Länger hören“: 3, 8 und 15 Sekunden für 3, 2 und 1 Punkt. Es zählt nur der Titel. " +
+        "Der Countdown beginnt bei jeder Stufe neu.",
 )
 
 @Composable

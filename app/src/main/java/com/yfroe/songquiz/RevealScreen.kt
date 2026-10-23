@@ -92,6 +92,7 @@ internal fun Reveal(vm: GameViewModel) {
             vm.hitster -> HitsterResult(vm)
             vm.choice -> ChoiceResult(vm)
             vm.duel -> DuelResult(vm)
+            vm.snippet -> SnippetResult(vm)
             vm.answering != null -> ClassicScoring(vm, song, color)
             else -> {
                 Text("Niemand wusste es.", style = MaterialTheme.typography.titleMedium, color = Brand.Muted)
@@ -253,6 +254,26 @@ private fun ChoiceResult(vm: GameViewModel) {
     val points = if (right) 2 else 0
     if (vm.bonus) Text("★ Bonusrunde: doppelte Punkte", color = Brand.Sun, fontWeight = FontWeight.Bold)
     BigButton("Weiter  +${if (vm.bonus) 2 * points else points}", { vm.score(points) })
+}
+
+// Intro: es zaehlt nur der Titel, die Punkte haengen an der Stufe, auf der aufgeloest wurde.
+@Composable
+private fun SnippetResult(vm: GameViewModel) {
+    val points = snippetPoints(vm.step)
+    Text(
+        "Hat ${vm.name(vm.turn)} den Titel nach ${SNIPPET_SECONDS[vm.step]} s erkannt?",
+        style = MaterialTheme.typography.titleMedium,
+        textAlign = TextAlign.Center,
+    )
+    if (vm.bonus) Text("★ Bonusrunde: doppelte Punkte", color = Brand.Sun, fontWeight = FontWeight.Bold)
+    BigButton("✓  Erkannt  +${if (vm.bonus) 2 * points else points}", {
+        vm.sound(Sfx.Sound.RIGHT)
+        vm.score(points)
+    })
+    SoftButton("✗  Nicht erkannt", {
+        vm.sound(Sfx.Sound.WRONG)
+        vm.score(0)
+    }, Modifier.fillMaxWidth())
 }
 
 // Jahres-Duell: alle Tipps mit Abstand zum Jahr; wer am naechsten dran war, punktet (genau = 2).

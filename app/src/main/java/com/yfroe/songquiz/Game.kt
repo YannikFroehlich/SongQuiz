@@ -298,6 +298,12 @@ fun duelPoints(guesses: Map<Int, Int>, year: Int): Map<Int, Int> {
     return guesses.filterValues { abs(it - year) == best }.mapValues { if (best == 0) 2 else 1 }
 }
 
+// Intro: so viele Sekunden laeuft die Hoerprobe pro Stufe, immer ab ihrem Anfang.
+val SNIPPET_SECONDS = listOf(1, 3, 8, 15)
+
+// Erkannt auf der ersten Stufe = 4 Punkte, jede laengere 1 weniger.
+fun snippetPoints(step: Int) = SNIPPET_SECONDS.size - step
+
 // Hitster: Platz, an den ein Song mit diesem Jahr gehoert (fuer "Karte kaufen").
 fun rightSlot(years: List<Int>, year: Int) = years.count { it < year }
 
@@ -317,5 +323,6 @@ enum class Screen { SETUP, TURN, REVEAL, END, STATS }
 
 // Buzzer: wie Klassisch, aber alle raten gleichzeitig und wer zuerst drueckt, antwortet.
 // CHOICE: der Spieler am Zug tippt eine von 4 Antworten. DUEL: alle schaetzen das Jahr, der Naechste punktet.
-enum class Mode { CLASSIC, HITSTER, BUZZER, CHOICE, DUEL }
+// SNIPPET ("Intro" in der App): die Hoerprobe laeuft erst 1 s, dann immer laenger, fuer immer weniger Punkte.
+enum class Mode { CLASSIC, HITSTER, BUZZER, CHOICE, DUEL, SNIPPET }
 

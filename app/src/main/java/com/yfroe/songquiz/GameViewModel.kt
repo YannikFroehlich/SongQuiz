@@ -81,6 +81,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     val buzzer get() = mode == Mode.BUZZER
     val choice get() = mode == Mode.CHOICE
     val duel get() = mode == Mode.DUEL
+    val snippet get() = mode == Mode.SNIPPET
     // Multiple Choice: 4 Antworten (Titel, Kuenstler), rightOption ist die richtige, picked die getippte.
     val options = mutableStateListOf<Pair<String, String>>()
     var rightOption by mutableStateOf(-1)
@@ -96,6 +97,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     val out = mutableStateListOf<Int>()
     // Klassisch: Tipp mit den Anfangsbuchstaben genommen, kostet 1 Punkt
     var hint by mutableStateOf(false)
+    // Intro: aktuelle Stufe (Index in SNIPPET_SECONDS)
+    var step by mutableStateOf(0)
+        private set
     // Klassisch: vor dem Aufloesen eingetipptes Jahr; dann wertet die App "Jahr ±1" und "exakt" selbst
     var guess by mutableStateOf("")
     // Hitster: Karte fuer 3 Tokens gekauft, sie liegt automatisch richtig
@@ -386,6 +390,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (effect != Effect.NONE && s != null) {
             stopMusic()
             play(s.preview, null)
+        } else if (snippet) {
+            // Intro: Jetzt laeuft die ganze Hoerprobe von vorn (clipMillis ist beim Aufloesen 0).
+            replay()
         } else if (pausedByBuzz) {
             // Buzzer: Beim Druecken angehaltene Musik laeuft beim Aufloesen weiter.
             player?.run { start(); playing = true }
@@ -427,17 +434,32 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (ready) player?.run { seekTo(clipStart); watchClip(); start(); playing = true }
     }
 
-    // Haelt die kurze Hoerprobe nach clip Sekunden an. Zaehlt nur, solange wirklich Musik laeuft,
-    // damit eine Pause im Hintergrund nicht mitzaehlt. Blendet weich ein (0,5 s) und aus (1 s) statt hart zu schneiden.
+    // Intro: naechste Stufe, die Hoerprobe laeuft nochmal von vorn und laenger. Der Countdown beginnt neu.
+    fun longer() {
+        if (step == SNIPPET_SECONDS.lastIndex) return
+        step++
+        replay()
+        startTimer()
+    }
+
+    // Wie lange die Hoerprobe am Stueck laeuft, 0 = ganz. Intro: so lange wie die Stufe, beim Aufloesen ganz.
+    private val clipMillis get() = if (snippet) (if (screen == Screen.TURN) SNIPPET_SECONDS[step] * 1000 else 0) else clip * 1000
+
+    // Haelt die kurze Hoerprobe nach clipMillis an. Zaehlt nur, solange wirklich Musik laeuft,
+    // damit eine Pause im Hintergrund nicht mitzaehlt. Blendet weich ein (0,5 s) und aus (1 s) statt hart zu schneiden,
+    // bei kurzen Intro-Stufen entsprechend schneller.
     private fun watchClip() {
         clipWatch?.cancel()
         val p = player ?: return
-        if (clip == 0) return
+        p.setVolume(1f, 1f) // falls ein abgebrochenes Ausblenden sie leise zurueckgelassen hat
+        val total = clipMillis
+        if (total == 0) return
         clipWatch = viewModelScope.launch {
-            val total = clip * 1000
+            val fadeIn = minOf(500, total / 10).toFloat()
+            val fadeOut = minOf(1000, total / 4).toFloat()
             var played = 0
             while (played < total) {
-                val volume = minOf(1f, played / 500f, (total - played) / 1000f)
+                val volume = minOf(1f, played / fadeIn, (total - played) / fadeOut)
                 p.setVolume(volume, volume)
                 delay(50)
                 if (p.isPlaying) played += 50
@@ -592,6 +614,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val oldGame = game
         val oldBuzzed = buzzed
         val oldHint = hint
+        val oldStep = step
         val oldGuess = guess
         val oldBought = bought
         val oldChallenges = challenges.toMap()
@@ -613,6 +636,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             intro = 0 // falls der naechste Song gerade im 3-2-1 war
             buzzed = oldBuzzed
             hint = oldHint
+            step = oldStep
             guess = oldGuess
             bought = oldBought
             challenges.clear()
@@ -783,6 +807,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         buzzed = false
         out.clear()
         hint = false
+        step = 0
         guess = ""
         bought = false
         challenges.clear()
@@ -983,8 +1008,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             // Vor prepare setzen: Danach wuerde es die Wiedergabe sofort starten, auch waehrend des 3-2-1.
             if (chipmunk) playbackParams = PlaybackParams().setSpeed(1.25f).setPitch(1.6f)
             setOnPreparedListener {
-                // Kurze Hoerprobe an zufaelliger Stelle, damit es nicht immer das Intro ist.
-                clipStart = if (clip > 0) Random.nextInt((it.duration - clip * 1000).coerceAtLeast(1)) else 0
+                // Kurze Hoerprobe an zufaelliger Stelle, damit es nicht immer das Intro ist. Im Intro-Modus gerade das.
+                clipStart = if (clip > 0 && !snippet) Random.nextInt((it.duration - clip * 1000).coerceAtLeast(1)) else 0
                 it.seekTo(clipStart)
                 ready = true
                 watchClip()

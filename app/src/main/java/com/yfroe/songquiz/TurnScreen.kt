@@ -162,7 +162,8 @@ internal fun Turn(vm: GameViewModel) {
                 vm.buzzer -> "Künstler, Titel und Jahr sagen!"
                 vm.choice -> "Welcher Song ist das?"
                 vm.duel -> "Aus welchem Jahr? Wer am nächsten dran ist, punktet."
-                !vm.hitster -> "Künstler, Titel und Jahr raten!"
+                vm.snippet -> "Welcher Titel? Je früher erkannt, desto mehr Punkte."
+                !vm.hitster ->"Künstler, Titel und Jahr raten!"
                 cards.isEmpty() -> "Erste Karte – sie kommt sicher in deine Zeitleiste."
                 else -> "Wo gehört der Song in deine Zeitleiste?"
             },
@@ -267,6 +268,18 @@ internal fun Turn(vm: GameViewModel) {
         Modifier.enter(3),
         enabled = live && (cards.isEmpty() || vm.slot != null),
     )
+    // Intro: jede Stufe laeuft laenger und bringt 1 Punkt weniger.
+    if (vm.snippet) {
+        Text(
+            "Stufe ${vm.step + 1} von ${SNIPPET_SECONDS.size} · ${SNIPPET_SECONDS[vm.step]} s · ${points(snippetPoints(vm.step))}",
+            Modifier.enter(3),
+            color = Brand.Sun,
+            fontWeight = FontWeight.Bold,
+        )
+        SNIPPET_SECONDS.getOrNull(vm.step + 1)?.let { next ->
+            SoftButton("▶▶  Länger hören: $next s für ${points(snippetPoints(vm.step + 1))}", vm::longer, Modifier.fillMaxWidth().enter(3), enabled = live)
+        }
+    }
     Row(Modifier.enter(4), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (vm.buzzed) {
             SoftButton("✗  Weiß es nicht", vm::pass, Modifier.weight(1f))
@@ -390,6 +403,8 @@ private fun PlayersDialog(vm: GameViewModel, onClose: () -> Unit) {
         confirmButton = { TextButton(onClose) { Text("Fertig") } },
     )
 }
+
+private fun points(n: Int) = if (n == 1) "1 Punkt" else "$n Punkte"
 
 @Composable
 private fun PlayerHeader(letter: String, name: String, color: Color, modifier: Modifier, label: String) {

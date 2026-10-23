@@ -20,6 +20,9 @@ herum. Für Teams einfach Teamnamen statt Spielernamen eintragen.
   wenig Musik kennen.
 - **Jahres-Duell:** Alle tippen gleichzeitig ein Jahr ein, verdeckt. Wer am nächsten dran ist, bekommt
   1 Punkt, genau getroffen 2. Gleich nah: alle.
+- **Intro:** Der Spieler am Zug hört erst 1 Sekunde vom Anfang der Hörprobe. Titel erkannt = 4 Punkte.
+  Mit „Länger hören“ läuft sie 3, 8 und 15 Sekunden für 3, 2 und 1 Punkt. Der Countdown beginnt bei jeder
+  Stufe neu, beim Auflösen läuft die ganze Hörprobe.
 
 Das „ⓘ“ an jedem Modus erklärt die Regeln auch in der App. Am Ende startet „Nochmal spielen“ sofort ein
 neues Spiel mit denselben Spielern und Einstellungen.
