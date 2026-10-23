@@ -23,6 +23,9 @@ herum. Für Teams einfach Teamnamen statt Spielernamen eintragen.
 - **Intro:** Der Spieler am Zug hört erst 1 Sekunde vom Anfang der Hörprobe. Titel erkannt = 4 Punkte.
   Mit „Länger hören“ läuft sie 3, 8 und 15 Sekunden für 3, 2 und 1 Punkt. Der Countdown beginnt bei jeder
   Stufe neu, beim Auflösen läuft die ganze Hörprobe.
+- **Cover:** Der Spieler am Zug sieht das Album-Cover grob verpixelt und rät den Künstler. Erkannt = 4 Punkte,
+  mit „Schärfer“ 3, 2 und 1 Punkt. Die Musik läuft erst beim Auflösen. Sampler-Cover verraten nichts, dann
+  einfach „Anderer Song“.
 
 Das „ⓘ“ an jedem Modus erklärt die Regeln auch in der App. Am Ende startet „Nochmal spielen“ sofort ein
 neues Spiel mit denselben Spielern und Einstellungen.

@@ -92,7 +92,7 @@ internal fun Reveal(vm: GameViewModel) {
             vm.hitster -> HitsterResult(vm)
             vm.choice -> ChoiceResult(vm)
             vm.duel -> DuelResult(vm)
-            vm.snippet -> SnippetResult(vm)
+            vm.stepped -> StepResult(vm)
             vm.answering != null -> ClassicScoring(vm, song, color)
             else -> {
                 Text("Niemand wusste es.", style = MaterialTheme.typography.titleMedium, color = Brand.Muted)
@@ -256,12 +256,13 @@ private fun ChoiceResult(vm: GameViewModel) {
     BigButton("Weiter  +${if (vm.bonus) 2 * points else points}", { vm.score(points) })
 }
 
-// Intro: es zaehlt nur der Titel, die Punkte haengen an der Stufe, auf der aufgeloest wurde.
+// Intro und Cover: Punkte je nach Stufe, auf der aufgeloest wurde. Intro zaehlt den Titel, Cover den Kuenstler.
 @Composable
-private fun SnippetResult(vm: GameViewModel) {
-    val points = snippetPoints(vm.step)
+private fun StepResult(vm: GameViewModel) {
+    val points = vm.stepPoints(vm.step)
+    val what = if (vm.snippet) "den Titel nach ${SNIPPET_SECONDS[vm.step]} s" else "den Künstler auf Stufe ${vm.step + 1}"
     Text(
-        "Hat ${vm.name(vm.turn)} den Titel nach ${SNIPPET_SECONDS[vm.step]} s erkannt?",
+        "Hat ${vm.name(vm.turn)} $what erkannt?",
         style = MaterialTheme.typography.titleMedium,
         textAlign = TextAlign.Center,
     )

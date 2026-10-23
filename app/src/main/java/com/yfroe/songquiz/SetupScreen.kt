@@ -110,13 +110,8 @@ internal fun Setup(vm: GameViewModel) {
                 TimelineGlyph()
             }
         }
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ModeCard(vm, Mode.BUZZER, "Buzzer", "Alle raten gleichzeitig – wer zuerst drückt, antwortet", Modifier.weight(1f)) {
-                Avatar("!", Brand.Coral, 40.dp)
-            }
-            ModeCard(vm, Mode.SNIPPET, "Intro", "Erst 1 Sekunde, dann immer mehr – je früher erkannt, desto mehr Punkte", Modifier.weight(1f)) {
-                Avatar("1s", Brand.Mint, 40.dp)
-            }
+        ModeCard(vm, Mode.BUZZER, "Buzzer", "Alle raten gleichzeitig – wer zuerst drückt, antwortet", Modifier) {
+            Avatar("!", Brand.Coral, 40.dp)
         }
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ModeCard(vm, Mode.CHOICE, "Multiple Choice", "4 Antworten, eine ist richtig – auch für Nicht-Experten", Modifier.weight(1f)) {
@@ -124,6 +119,14 @@ internal fun Setup(vm: GameViewModel) {
             }
             ModeCard(vm, Mode.DUEL, "Jahres-Duell", "Alle schätzen das Jahr, wer am nächsten dran ist, punktet", Modifier.weight(1f)) {
                 Avatar("±", Brand.Sun, 40.dp)
+            }
+        }
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ModeCard(vm, Mode.SNIPPET, "Intro", "Erst 1 Sekunde, dann immer mehr – je früher erkannt, desto mehr Punkte", Modifier.weight(1f)) {
+                Avatar("1s", Brand.Mint, 40.dp)
+            }
+            ModeCard(vm, Mode.PIXEL, "Cover", "Verpixeltes Album-Cover, wird immer schärfer – wer ist das?", Modifier.weight(1f)) {
+                Avatar("▦", Brand.Violet, 40.dp)
             }
         }
     }
@@ -199,22 +202,24 @@ internal fun Setup(vm: GameViewModel) {
         Choices(listOf("Aus" to 0, "15 s" to 15, "30 s" to 30, "45 s" to 45, "60 s" to 60), vm.countdown) { vm.countdown = it }
         Text("Songs (Hits = bekanntere Hälfte jeder Playlist)", style = MaterialTheme.typography.titleSmall)
         Choices(listOf("Alle" to false, "Nur Hits" to true), vm.hitsOnly) { vm.hitsOnly = it }
-        // Im Intro bestimmen die Stufen, wie lange die Hoerprobe laeuft.
-        if (!vm.snippet) {
+        // Im Intro bestimmen die Stufen, wie lange die Hoerprobe laeuft. Im Cover-Modus laeuft Musik erst beim Aufloesen.
+        if (!vm.stepped) {
             Text("Hörprobe (kurz = zufällige Stelle im Song)", style = MaterialTheme.typography.titleSmall)
             Choices(listOf("Ganz" to 0, "10 s" to 10, "5 s" to 5), vm.clip) { vm.clip = it }
         }
         // Die Hoerproben sind meist der Refrain, in dem der Titel gesungen wird. Als Chips, weil die Namen lang sind.
-        Text("Effekt (Titel schwerer zu hören, beim Auflösen im Original)", style = MaterialTheme.typography.titleSmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
-                Effect.NONE to "Keiner",
-                Effect.NO_VOCALS to "Ohne Gesang",
-                Effect.REVERSE to "Rückwärts",
-                Effect.MUFFLED to "Durch die Wand",
-                Effect.CHIPMUNK to "Mickey Maus",
-            )
-                .forEach { (effect, label) -> ToggleChip(label, vm.effect == effect, Brand.Coral) { vm.effect = effect } }
+        if (!vm.pixel) {
+            Text("Effekt (Titel schwerer zu hören, beim Auflösen im Original)", style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    Effect.NONE to "Keiner",
+                    Effect.NO_VOCALS to "Ohne Gesang",
+                    Effect.REVERSE to "Rückwärts",
+                    Effect.MUFFLED to "Durch die Wand",
+                    Effect.CHIPMUNK to "Mickey Maus",
+                )
+                    .forEach { (effect, label) -> ToggleChip(label, vm.effect == effect, Brand.Coral) { vm.effect = effect } }
+            }
         }
         if (!vm.hitster) {
             Text("Bonusrunde (jeder 5. Song zählt doppelt)", style = MaterialTheme.typography.titleSmall)
@@ -255,6 +260,9 @@ private val RULES = mapOf(
         "getroffen 2. Sind mehrere gleich nah, punkten alle.",
     Mode.SNIPPET to "Der Spieler am Zug hört erst 1 Sekunde vom Anfang der Hörprobe. Erkennt er den Titel, gibt es " +
         "4 Punkte. Sonst „Länger hören“: 3, 8 und 15 Sekunden für 3, 2 und 1 Punkt. Es zählt nur der Titel. " +
+        "Der Countdown beginnt bei jeder Stufe neu.",
+    Mode.PIXEL to "Der Spieler am Zug sieht das Album-Cover des Songs, grob verpixelt, und rät den Künstler. Erkannt: " +
+        "4 Punkte. Sonst „Schärfer“: mehr Details für 3, 2 und 1 Punkt. Die Musik läuft erst beim Auflösen. " +
         "Der Countdown beginnt bei jeder Stufe neu.",
 )
 

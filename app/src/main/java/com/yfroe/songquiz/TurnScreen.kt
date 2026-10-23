@@ -1,5 +1,6 @@
 package com.yfroe.songquiz
 
+import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
@@ -13,6 +14,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -50,10 +53,15 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
@@ -99,13 +107,18 @@ internal fun Turn(vm: GameViewModel) {
     // Im Querformat kleiner, damit Platte und Countdown ohne Scrollen auf den Bildschirm passen.
     val vinylSize = if (isLandscape()) Modifier.widthIn(max = 220.dp) else Modifier
     Box(Modifier.fillMaxWidth(0.8f).then(vinylSize).enter(1), contentAlignment = Alignment.Center) {
-        Vinyl(
-            spinning = vm.playing,
-            labelColor = color,
-            modifier = Modifier.fillMaxWidth(),
-            progress = if (timed) vm.remaining / vm.countdown.toFloat() else null,
-            warn = warn,
-        )
+        val cover = vm.cover
+        if (vm.pixel && live && cover != null) {
+            PixelCover(cover, COVER_PIXELS[vm.step], color, Modifier.fillMaxWidth())
+        } else {
+            Vinyl(
+                spinning = vm.playing,
+                labelColor = color,
+                modifier = Modifier.fillMaxWidth(),
+                progress = if (timed) vm.remaining / vm.countdown.toFloat() else null,
+                warn = warn,
+            )
+        }
         // Jede Zahl springt gross heraus und schrumpft, waehrend die naechste kommt.
         AnimatedContent(
             targetState = vm.intro,
@@ -163,6 +176,7 @@ internal fun Turn(vm: GameViewModel) {
                 vm.choice -> "Welcher Song ist das?"
                 vm.duel -> "Aus welchem Jahr? Wer am nächsten dran ist, punktet."
                 vm.snippet -> "Welcher Titel? Je früher erkannt, desto mehr Punkte."
+                vm.pixel -> "Wer ist das? Je früher erkannt, desto mehr Punkte."
                 !vm.hitster ->"Künstler, Titel und Jahr raten!"
                 cards.isEmpty() -> "Erste Karte – sie kommt sicher in deine Zeitleiste."
                 else -> "Wo gehört der Song in deine Zeitleiste?"
@@ -268,22 +282,29 @@ internal fun Turn(vm: GameViewModel) {
         Modifier.enter(3),
         enabled = live && (cards.isEmpty() || vm.slot != null),
     )
-    // Intro: jede Stufe laeuft laenger und bringt 1 Punkt weniger.
-    if (vm.snippet) {
+    // Intro und Cover: jede Stufe zeigt mehr und bringt 1 Punkt weniger.
+    if (vm.stepped) {
+        val seconds = if (vm.snippet) " · ${SNIPPET_SECONDS[vm.step]} s" else ""
         Text(
-            "Stufe ${vm.step + 1} von ${SNIPPET_SECONDS.size} · ${SNIPPET_SECONDS[vm.step]} s · ${points(snippetPoints(vm.step))}",
+            "Stufe ${vm.step + 1} von ${vm.stages.size}$seconds · ${points(vm.stepPoints(vm.step))}",
             Modifier.enter(3),
             color = Brand.Sun,
             fontWeight = FontWeight.Bold,
         )
-        SNIPPET_SECONDS.getOrNull(vm.step + 1)?.let { next ->
-            SoftButton("▶▶  Länger hören: $next s für ${points(snippetPoints(vm.step + 1))}", vm::longer, Modifier.fillMaxWidth().enter(3), enabled = live)
+        if (vm.step < vm.stages.lastIndex) {
+            val next = points(vm.stepPoints(vm.step + 1))
+            SoftButton(
+                if (vm.snippet) "▶▶  Länger hören: ${SNIPPET_SECONDS[vm.step + 1]} s für $next" else "▦  Schärfer für $next",
+                vm::nextStep,
+                Modifier.fillMaxWidth().enter(3),
+                enabled = live,
+            )
         }
     }
     Row(Modifier.enter(4), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (vm.buzzed) {
             SoftButton("✗  Weiß es nicht", vm::pass, Modifier.weight(1f))
-        } else {
+        } else if (!vm.pixel) { // Cover-Modus: Musik erst beim Aufloesen
             SoftButton("↺  Nochmal hören", vm::replay, Modifier.weight(1f), enabled = live)
         }
         SoftButton("Anderer Song  ›", vm::skip, Modifier.weight(1f))
@@ -405,6 +426,25 @@ private fun PlayersDialog(vm: GameViewModel, onClose: () -> Unit) {
 }
 
 private fun points(n: Int) = if (n == 1) "1 Punkt" else "$n Punkte"
+
+// Cover-Modus: auf pixels x pixels verkleinert und ohne Glaetten gross gezogen, also in groben Bloecken.
+// Schrittweise halbieren, damit jeder Block der Durchschnitt seiner Flaeche ist und nicht ein zufaelliges Pixel daraus.
+@Composable
+private fun PixelCover(cover: ImageBitmap, pixels: Int, color: Color, modifier: Modifier) {
+    val small = remember(cover, pixels) {
+        var b = cover.asAndroidBitmap()
+        while (b.width / 2 >= pixels) b = Bitmap.createScaledBitmap(b, b.width / 2, b.height / 2, true)
+        Bitmap.createScaledBitmap(b, pixels, pixels, true).asImageBitmap()
+    }
+    val shape = RoundedCornerShape(22.dp)
+    Image(
+        small,
+        contentDescription = "Verpixeltes Album-Cover",
+        modifier = modifier.aspectRatio(1f).shadow(28.dp, shape, ambientColor = color, spotColor = color).clip(shape),
+        contentScale = ContentScale.Crop,
+        filterQuality = FilterQuality.None,
+    )
+}
 
 @Composable
 private fun PlayerHeader(letter: String, name: String, color: Color, modifier: Modifier, label: String) {

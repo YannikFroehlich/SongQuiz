@@ -82,6 +82,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     val choice get() = mode == Mode.CHOICE
     val duel get() = mode == Mode.DUEL
     val snippet get() = mode == Mode.SNIPPET
+    val pixel get() = mode == Mode.PIXEL
+    // Intro und Cover: in Stufen raten, jede zeigt mehr und bringt weniger Punkte.
+    val stepped get() = snippet || pixel
     // Multiple Choice: 4 Antworten (Titel, Kuenstler), rightOption ist die richtige, picked die getippte.
     val options = mutableStateListOf<Pair<String, String>>()
     var rightOption by mutableStateOf(-1)
@@ -97,9 +100,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     val out = mutableStateListOf<Int>()
     // Klassisch: Tipp mit den Anfangsbuchstaben genommen, kostet 1 Punkt
     var hint by mutableStateOf(false)
-    // Intro: aktuelle Stufe (Index in SNIPPET_SECONDS)
+    // Intro und Cover: aktuelle Stufe (Index in stages)
     var step by mutableStateOf(0)
         private set
+    val stages get() = if (pixel) COVER_PIXELS else SNIPPET_SECONDS
+    // Erkannt auf der ersten Stufe = so viele Punkte, wie es Stufen gibt, jede weitere 1 weniger.
+    fun stepPoints(step: Int) = stages.size - step
     // Klassisch: vor dem Aufloesen eingetipptes Jahr; dann wertet die App "Jahr ±1" und "exakt" selbst
     var guess by mutableStateOf("")
     // Hitster: Karte fuer 3 Tokens gekauft, sie liegt automatisch richtig
@@ -385,9 +391,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         timer?.cancel()
         undo = null
         screen = Screen.REVEAL
-        // Mit Effekt lief der Song verfremdet - beim Aufloesen kommt er im Original.
+        // Mit Effekt lief der Song verfremdet, im Cover-Modus noch gar nicht - beim Aufloesen kommt er im Original.
         val s = song
-        if (effect != Effect.NONE && s != null) {
+        if ((effect != Effect.NONE || pixel) && s != null) {
             stopMusic()
             play(s.preview, null)
         } else if (snippet) {
@@ -434,16 +440,21 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (ready) player?.run { seekTo(clipStart); watchClip(); start(); playing = true }
     }
 
-    // Intro: naechste Stufe, die Hoerprobe laeuft nochmal von vorn und laenger. Der Countdown beginnt neu.
-    fun longer() {
-        if (step == SNIPPET_SECONDS.lastIndex) return
+    // Intro und Cover: naechste Stufe, der Countdown beginnt neu. Intro: Die Hoerprobe laeuft nochmal von vorn und laenger.
+    fun nextStep() {
+        if (step == stages.lastIndex) return
         step++
-        replay()
+        if (snippet) replay()
         startTimer()
     }
 
-    // Wie lange die Hoerprobe am Stueck laeuft, 0 = ganz. Intro: so lange wie die Stufe, beim Aufloesen ganz.
-    private val clipMillis get() = if (snippet) (if (screen == Screen.TURN) SNIPPET_SECONDS[step] * 1000 else 0) else clip * 1000
+    // Wie lange die Hoerprobe am Stueck laeuft, 0 = ganz. Intro: so lange wie die Stufe; beim Aufloesen und im
+    // Cover-Modus (Musik erst beim Aufloesen) ganz.
+    private val clipMillis get() = when {
+        !stepped -> clip * 1000
+        snippet && screen == Screen.TURN -> SNIPPET_SECONDS[step] * 1000
+        else -> 0
+    }
 
     // Haelt die kurze Hoerprobe nach clipMillis an. Zaehlt nur, solange wirklich Musik laeuft,
     // damit eine Pause im Hintergrund nicht mitzaehlt. Blendet weich ein (0,5 s) und aus (1 s) statt hart zu schneiden,
@@ -822,7 +833,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val t = nextTrack()
         if (t.optString("preview").isEmpty()) throw IOException("Kein Hörbeispiel - nimm einen anderen Song")
         val s = songOf(t)
-        val wav = if (effect == Effect.NONE || effect == Effect.CHIPMUNK) null else withEffect(s.preview)
+        suspend fun loadCover() = nextCover?.takeIf { it.first == s.id }?.second ?: coverOf(t)
+        // Cover-Modus: Ohne Cover gibt es nichts zu raten. Musik erst beim Aufloesen, also auch kein Effekt.
+        // ponytail: Sampler-Cover verraten den Kuenstler nicht, dann hilft "Anderer Song"; Filter, falls es oft vorkommt.
+        val image = if (pixel) loadCover() ?: throw IOException("Kein Cover - nimm einen anderen Song") else null
+        val wav = if (pixel || effect == Effect.NONE || effect == Effect.CHIPMUNK) null else withEffect(s.preview)
         if (choice) {
             // Falsche Antworten: 3 andere Songs aus derselben Playlist, gleichzeitig geholt. Doppelte gibt es
             // nicht, das Deck ist beim Start nach Kuenstler und Titel bereinigt.
@@ -834,7 +849,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             rightOption = all.indexOf(s)
         }
         song = s
-        play(s.preview, wav, chipmunk = effect == Effect.CHIPMUNK) // laedt schon waehrend des 3-2-1
+        cover = image
+        if (!pixel) play(s.preview, wav, chipmunk = effect == Effect.CHIPMUNK) // laedt schon waehrend des 3-2-1
         // 3-2-1 vor jedem Song, fuer die Spannung. Musik und Rate-Countdown starten erst danach.
         for (n in 3 downTo 1) {
             intro = n
@@ -846,7 +862,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         startTimer()
         // Jahr und Cover laden waehrend der Song laeuft, damit beim Aufloesen alles da ist.
         lookupYear(s)
-        cover = nextCover?.takeIf { it.first == s.id }?.second ?: coverOf(t)
+        if (cover == null) cover = loadCover()
         prefetchNext()
     }
 
@@ -1008,8 +1024,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             // Vor prepare setzen: Danach wuerde es die Wiedergabe sofort starten, auch waehrend des 3-2-1.
             if (chipmunk) playbackParams = PlaybackParams().setSpeed(1.25f).setPitch(1.6f)
             setOnPreparedListener {
-                // Kurze Hoerprobe an zufaelliger Stelle, damit es nicht immer das Intro ist. Im Intro-Modus gerade das.
-                clipStart = if (clip > 0 && !snippet) Random.nextInt((it.duration - clip * 1000).coerceAtLeast(1)) else 0
+                // Kurze Hoerprobe an zufaelliger Stelle, damit es nicht immer das Intro ist. Intro und Cover: ab Anfang.
+                clipStart = if (clip > 0 && !stepped) Random.nextInt((it.duration - clip * 1000).coerceAtLeast(1)) else 0
                 it.seekTo(clipStart)
                 ready = true
                 watchClip()
