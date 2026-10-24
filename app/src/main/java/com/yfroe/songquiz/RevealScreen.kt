@@ -3,6 +3,7 @@ package com.yfroe.songquiz
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -49,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -403,8 +405,20 @@ internal fun Scoreboard(vm: GameViewModel, modifier: Modifier = Modifier) {
     Section(if (vm.target > 0) "Stand · Ziel ${vm.target} ${unit(vm, vm.target)}" else "Stand", modifier) {
         vm.scores.forEachIndexed { i, score ->
             val color = playerColor(i)
+            // Gleich nach dem Werten (also im naechsten Zug): Balken und Zahl starten beim alten Stand, dann steigt
+            // "+3" auf und der neue Stand rollt herein. Sonst saehe man die Punkte nie dazukommen, weil mit dem
+            // Werten schon der Bildschirm wechselt.
+            val gain = if (vm.screen == Screen.TURN) vm.lastGain.getOrElse(i) { 0 } else 0
+            val pop = remember(vm.history.size, i) { Animatable(if (gain > 0) 0f else 1f) }
+            LaunchedEffect(pop) {
+                if (pop.value < 1f) {
+                    delay(300)
+                    pop.animateTo(1f, tween(1300, easing = LinearOutSlowInEasing))
+                }
+            }
+            val shown = if (pop.value < 0.2f) score - gain else score
             val fill by animateFloatAsState(
-                (score / goal.toFloat()).coerceIn(0f, 1f),
+                (shown / goal.toFloat()).coerceIn(0f, 1f),
                 spring(dampingRatio = 0.7f, stiffness = 120f),
                 label = "fill",
             )
@@ -428,12 +442,34 @@ internal fun Scoreboard(vm: GameViewModel, modifier: Modifier = Modifier) {
                         )
                     }
                 }
-                AnimatedContent(
-                    targetState = score,
-                    transitionSpec = { (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut()) },
-                    label = "score",
-                ) { s ->
-                    Text("$s", style = MaterialTheme.typography.titleLarge, color = color)
+                Box(contentAlignment = Alignment.CenterStart) {
+                    AnimatedContent(
+                        targetState = shown,
+                        transitionSpec = { (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut()) },
+                        label = "score",
+                    ) { s ->
+                        Text("$s", style = MaterialTheme.typography.titleLarge, color = color)
+                    }
+                    if (pop.value < 1f) {
+                        Text(
+                            "+$gain",
+                            Modifier
+                                // Belegt keinen Platz: schwebt links neben der Zahl, damit die Zeile nicht springt.
+                                .layout { m, c ->
+                                    val p = m.measure(c.copy(minWidth = 0, minHeight = 0))
+                                    layout(0, 0) { p.placeRelative(-p.width - 6.dp.roundToPx(), -p.height / 2) }
+                                }
+                                .graphicsLayer {
+                                    translationY = -26.dp.toPx() * pop.value
+                                    alpha = (1.4f * (1f - pop.value)).coerceAtMost(1f)
+                                    scaleX = 1.3f - 0.3f * pop.value
+                                    scaleY = scaleX
+                                },
+                            style = MaterialTheme.typography.titleLarge,
+                            color = color,
+                            fontWeight = FontWeight.Black,
+                        )
+                    }
                 }
             }
         }

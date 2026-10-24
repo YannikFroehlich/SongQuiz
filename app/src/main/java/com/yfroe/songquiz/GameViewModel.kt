@@ -134,6 +134,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     val tokens get() = game.tokens
     // Alle gewerteten Songs dieses Spiels, fuer die Liste am Ende.
     val history get() = game.history
+    // Punkte pro Spieler aus dem letzten Werten, fuer das "+3" am Punktestand des naechsten Zugs. Leer = nichts zeigen.
+    var lastGain by mutableStateOf<List<Int>>(emptyList())
+        private set
     val turn get() = game.turn
     // Wer gerade raet: der Spieler am Zug, beim Buzzer erst nach dem Druecken. null = noch niemand bzw. alle (Duell).
     val answering get() = if ((buzzer && !buzzed) || duel) null else turn
@@ -309,6 +312,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     starter = first,
                 )
                 undo = null
+                lastGain = emptyList()
                 saveGame()
                 screen = Screen.TURN
                 loadSong(announce = true)
@@ -631,6 +635,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val back = snapshot()
         val y = year
         if (y != null) saveStats(hits.entries.fold(stats) { s, (p, hit) -> s.withSong(names[p].trim(), y, hit) })
+        lastGain = next.scores.zip(game.scores) { n, o -> n - o }
         game = next
         if (game.over(target, rounds = !buzzer && !duel)) {
             end()
@@ -666,6 +671,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             timer?.cancel()
             stopMusic()
             game = oldGame
+            lastGain = emptyList()
             intro = 0 // falls der naechste Song gerade im 3-2-1 war
             buzzed = oldBuzzed
             hint = oldHint
@@ -770,6 +776,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     // Rueckgaengig kennt noch die alte Spielerzahl.
     private fun playersChanged() {
         undo = null
+        lastGain = emptyList()
         saveSettings()
         saveGame()
     }

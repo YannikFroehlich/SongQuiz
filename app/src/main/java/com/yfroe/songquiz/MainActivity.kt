@@ -62,7 +62,7 @@ class MainActivity : ComponentActivity() {
                 val inGame = vm.screen != Screen.SETUP && vm.screen != Screen.STATS
                 val who = vm.answering.takeIf { inGame && vm.scores.isNotEmpty() }
                 val accent = who?.let(::playerColor) ?: Brand.Coral
-                AnimatedBackground(accent) {
+                AnimatedBackground(accent, beat = vm.playing) {
                     AnimatedContent(
                         targetState = vm.screen,
                         transitionSpec = {

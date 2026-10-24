@@ -1,8 +1,13 @@
 package com.yfroe.songquiz
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,12 +44,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
@@ -63,9 +71,19 @@ internal fun Setup(vm: GameViewModel) {
     ) {
         Vinyl(spinning = true, labelColor = Brand.Sun, modifier = Modifier.size(76.dp))
         Column {
+            // Der Verlauf wandert endlos durch den Schriftzug (Repeated: nach einer Breite ist er wieder am Anfang).
+            val shift = rememberInfiniteTransition(label = "title")
+                .animateFloat(0f, 600f, infiniteRepeatable(tween(4000, easing = LinearEasing)), label = "shift")
             Text(
                 "Song-Quiz",
-                style = MaterialTheme.typography.displaySmall.copy(brush = Brush.linearGradient(listOf(Brand.Coral, Brand.Sun))),
+                style = MaterialTheme.typography.displaySmall.copy(
+                    brush = Brush.linearGradient(
+                        listOf(Brand.Coral, Brand.Sun, Brand.Pink, Brand.Coral),
+                        start = Offset(shift.value, 0f),
+                        end = Offset(shift.value + 600f, 0f),
+                        tileMode = TileMode.Repeated,
+                    ),
+                ),
             )
             Text("Das Musik-Partyspiel", color = Brand.Muted)
         }
@@ -299,11 +317,13 @@ private fun ModeCard(
         )
     }
     val shape = RoundedCornerShape(22.dp)
-    val border by animateColorAsState(if (selected) Brand.Coral else Brand.Line, label = "modeBorder")
     val bg by animateColorAsState(if (selected) Brand.Coral.copy(alpha = 0.16f) else Brand.PanelHigh, label = "modeBg")
+    // Ausgewaehlt: leuchtender Verlaufsrand in den Markenfarben.
+    val border = if (selected) Brush.linearGradient(listOf(Brand.Coral, Brand.Sun, Brand.Pink)) else SolidColor(Brand.Line)
     Column(
         modifier
             .fillMaxHeight()
+            .then(if (selected) Modifier.shadow(16.dp, shape, ambientColor = Brand.Coral, spotColor = Brand.Coral) else Modifier)
             .clip(shape)
             .background(bg)
             .border(2.dp, border, shape)
@@ -363,8 +383,10 @@ private fun PlaylistTile(
                 scaleY = scale
                 alpha = if (selected) 1f else 0.8f
             }
+            .then(if (selected) Modifier.shadow(14.dp, shape, ambientColor = colors.first(), spotColor = colors.last()) else Modifier)
             .clip(shape)
             .background(Brush.linearGradient(colors))
+            .background(Gloss)
             .then(if (selected) Modifier.border(3.dp, Color.White, shape) else Modifier)
             .toggleable(selected, role = Role.Checkbox, onValueChange = { onSelect() })
             .padding(14.dp),

@@ -2,7 +2,13 @@ package com.yfroe.songquiz
 
 import android.content.Intent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +28,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -50,7 +59,23 @@ private fun resultText(vm: GameViewModel): String {
 internal fun End(vm: GameViewModel) {
     val order = vm.scores.indices.sortedByDescending { vm.scores[it] }
 
-    Text("🏆", Modifier.enter(0), fontSize = 72.sp)
+    // Pokal wippt und strahlt.
+    val bounce = rememberInfiniteTransition(label = "trophy")
+        .animateFloat(1f, 1.08f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "trophy")
+    Text(
+        "🏆",
+        Modifier
+            .enter(0)
+            .drawBehind {
+                val r = size.maxDimension
+                drawCircle(Brush.radialGradient(listOf(Brand.Sun.copy(alpha = 0.35f), Color.Transparent), center, r), r)
+            }
+            .graphicsLayer {
+                scaleX = bounce.value
+                scaleY = bounce.value
+            },
+        fontSize = 72.sp,
+    )
     Text(
         vm.winnerText,
         Modifier.enter(1),
@@ -156,7 +181,8 @@ private fun Podium(top: List<Int>, vm: GameViewModel) {
                         .fillMaxWidth()
                         .height(140.dp * grow.value)
                         .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                        .background(Brush.verticalGradient(listOf(color, color.copy(alpha = 0.3f)))),
+                        .background(Brush.verticalGradient(listOf(color, color.copy(alpha = 0.3f))))
+                        .background(Gloss),
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     Text("$place", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.headlineMedium, color = Brand.Night)
