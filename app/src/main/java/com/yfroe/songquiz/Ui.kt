@@ -74,6 +74,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
@@ -120,6 +123,13 @@ private val tileGradients = listOf(
 
 fun tileGradient(i: Int) = tileGradients[i % tileGradients.size]
 
+// Unbounded (Google Fonts, OFL, Lizenz in licenses/): breit und rund wie ein Festival-Plakat. Eine variable Datei
+// fuer alle Staerken. Nur fuer Ueberschriften, Zahlen und grosse Knoepfe - als Fliesstext waere sie zu breit.
+private fun unbounded(weight: Int) =
+    Font(R.font.unbounded, FontWeight(weight), variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
+
+val Display = FontFamily(listOf(400, 500, 600, 700, 800, 900).map(::unbounded))
+
 // Immer dunkel: Das Design lebt von der Schallplatte auf Nachtblau.
 @Composable
 fun SongQuizTheme(content: @Composable () -> Unit) {
@@ -145,13 +155,15 @@ fun SongQuizTheme(content: @Composable () -> Unit) {
             outlineVariant = Brand.Line,
             error = Brand.Wrong,
         ),
+        // Unbounded ist breiter als Roboto, darum etwas kleiner und enger als die Material-Groessen.
         typography = base.copy(
-            displayLarge = base.displayLarge.copy(fontWeight = FontWeight.Black),
-            displayMedium = base.displayMedium.copy(fontWeight = FontWeight.Black),
-            displaySmall = base.displaySmall.copy(fontWeight = FontWeight.Black),
-            headlineLarge = base.headlineLarge.copy(fontWeight = FontWeight.Black),
-            headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.Bold),
-            titleLarge = base.titleLarge.copy(fontWeight = FontWeight.Bold),
+            displayLarge = base.displayLarge.copy(fontFamily = Display, fontWeight = FontWeight.Black, fontSize = 50.sp, letterSpacing = (-1).sp),
+            displayMedium = base.displayMedium.copy(fontFamily = Display, fontWeight = FontWeight.Black, fontSize = 40.sp, letterSpacing = (-1).sp),
+            displaySmall = base.displaySmall.copy(fontFamily = Display, fontWeight = FontWeight.Black, fontSize = 32.sp, letterSpacing = (-0.5).sp),
+            headlineLarge = base.headlineLarge.copy(fontFamily = Display, fontWeight = FontWeight.Black, fontSize = 28.sp, letterSpacing = (-0.5).sp),
+            headlineMedium = base.headlineMedium.copy(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 24.sp),
+            titleLarge = base.titleLarge.copy(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 19.sp),
+            labelLarge = base.labelLarge.copy(fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
         ),
     ) {
         // Ohne Surface waere die Standard-Textfarbe schwarz - auf Nachtblau unsichtbar.
@@ -246,6 +258,7 @@ fun Vinyl(
     progress: Float? = null,
     warn: Boolean = false,
     label: String = "?",
+    tonearm: Boolean = false,
 ) {
     val angle = remember { Animatable(0f) }
     LaunchedEffect(spinning) {
@@ -320,7 +333,30 @@ fun Vinyl(
                 size.minDimension / 2,
             )
         }
+        if (tonearm) {
+            // Wie beim Plattenspieler: Der Arm liegt neben der Platte und schwenkt auf die Rillen, solange Musik laeuft.
+            val arm by animateFloatAsState(if (spinning) 20f else -10f, spring(dampingRatio = 0.6f, stiffness = 60f), label = "arm")
+            Canvas(Modifier.fillMaxSize()) { drawTonearm(arm) }
+        }
     }
+}
+
+// Tonarm mit Drehpunkt oben rechts; angle 0 = senkrecht nach unten, positiv = im Uhrzeigersinn zur Plattenmitte.
+private fun DrawScope.drawTonearm(angle: Float) {
+    val w = size.minDimension
+    val pivot = Offset(size.width * 0.92f, size.height * 0.10f)
+    val metal = Brush.linearGradient(listOf(Color(0xFFF2F2F8), Color(0xFF8C8CA3)))
+    val shade = Offset(w * 0.012f, w * 0.012f)
+    rotate(angle, pivot) {
+        val end = pivot + Offset(0f, w * 0.62f)
+        drawLine(Color.Black.copy(alpha = 0.35f), pivot + shade, end + shade, w * 0.024f, StrokeCap.Round)
+        drawLine(metal, pivot, end, w * 0.022f, StrokeCap.Round)
+        // Gegengewicht hinter dem Drehpunkt, Tonkopf am Ende
+        drawRoundRect(Color(0xFF3A3A4E), pivot + Offset(-w * 0.035f, -w * 0.10f), Size(w * 0.07f, w * 0.065f), CornerRadius(w * 0.015f))
+        drawRoundRect(metal, end + Offset(-w * 0.032f, -w * 0.02f), Size(w * 0.064f, w * 0.09f), CornerRadius(w * 0.012f))
+    }
+    drawCircle(metal, w * 0.055f, pivot)
+    drawCircle(Color(0xFF2A2A34), w * 0.025f, pivot)
 }
 
 private fun DrawScope.drawRecord(labelColor: Color) {
@@ -478,7 +514,7 @@ fun Avatar(letter: String, color: Color, size: Dp, ring: Boolean = false) {
             .background(Gloss),
         contentAlignment = Alignment.Center,
     ) {
-        Text(letter, color = Brand.Night, fontWeight = FontWeight.Black, fontSize = (size.value * 0.42f).sp)
+        Text(letter, color = Brand.Night, fontFamily = Display, fontWeight = FontWeight.Black, fontSize = (size.value * 0.38f).sp)
     }
 }
 
@@ -572,9 +608,9 @@ private class Piece(
     val spin: Float, val color: Color, val w: Float, val h: Float,
 )
 
-// Endlos fallendes Konfetti fuer den Siegerbildschirm.
+// Endlos fallendes Konfetti fuer den Siegerbildschirm. burst = kurzer Regen, jedes Teil faellt einmal durch (Punkte).
 @Composable
-fun Confetti(modifier: Modifier = Modifier) {
+fun Confetti(modifier: Modifier = Modifier, burst: Boolean = false) {
     val pieces = remember {
         List(140) {
             Piece(
@@ -587,11 +623,13 @@ fun Confetti(modifier: Modifier = Modifier) {
     var seconds by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(Unit) {
         val start = withFrameNanos { it }
-        while (true) withFrameNanos { seconds = (it - start) / 1e9f }
+        // Burst: Nach 5 s ist auch das langsamste, spaeteste Teil unten durch (1,5 * 1,8 / 0,6 = 4,5 s).
+        while (!burst || seconds < 5f) withFrameNanos { seconds = (it - start) / 1e9f }
     }
     Canvas(modifier) {
         pieces.forEach { p ->
-            val progress = (seconds * p.speed / 4f + p.offset) % 1f
+            val progress = if (burst) seconds * p.speed / 1.8f - p.offset * 0.5f else (seconds * p.speed / 4f + p.offset) % 1f
+            if (progress !in 0f..1f) return@forEach
             val y = -40f + progress * (size.height + 80f)
             val x = p.x * size.width + sin(progress * 2 * PI.toFloat() * p.wobble) * 24.dp.toPx()
             rotate(progress * 360f * p.spin * 3, Offset(x, y)) {

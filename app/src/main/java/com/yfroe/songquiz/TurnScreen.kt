@@ -126,6 +126,7 @@ internal fun Turn(vm: GameViewModel) {
                 modifier = Modifier.fillMaxWidth(),
                 progress = if (timed) vm.remaining / vm.countdown.toFloat() else null,
                 warn = warn,
+                tonearm = true,
             )
         }
         // Jede Zahl springt gross heraus und schrumpft, waehrend die naechste kommt.

@@ -1,5 +1,6 @@
 package com.yfroe.songquiz
 
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -8,11 +9,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,14 +38,19 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.keepScreenOn
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -63,6 +71,24 @@ class MainActivity : ComponentActivity() {
                 val who = vm.answering.takeIf { inGame && vm.scores.isNotEmpty() }
                 val accent = who?.let(::playerColor) ?: Brand.Coral
                 AnimatedBackground(accent, beat = vm.playing) {
+                    // Auflösen: das Cover gross und unscharf als Hintergrund, so hat jeder Song seine eigene Stimmung.
+                    // Unschaerfe gibt es erst ab Android 12, davor bleibt der normale Hintergrund.
+                    Crossfade(
+                        vm.cover.takeIf { vm.screen == Screen.REVEAL && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S },
+                        animationSpec = tween(700),
+                        label = "backdrop",
+                    ) { cover ->
+                        if (cover != null) {
+                            Image(
+                                cover,
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.9f }.blur(60.dp),
+                                contentScale = ContentScale.Crop,
+                            )
+                            // Unten dunkler, damit Knoepfe und Punktestand lesbar bleiben.
+                            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Brand.Night.copy(alpha = 0.15f), Brand.Night.copy(alpha = 0.75f)))))
+                        }
+                    }
                     AnimatedContent(
                         targetState = vm.screen,
                         transitionSpec = {
@@ -93,6 +119,10 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     if (vm.screen == Screen.END) Confetti(Modifier.fillMaxSize())
+                    // Kurzer Konfettiregen, wenn gerade jemand gepunktet hat - zusammen mit dem "+3" am Punktestand.
+                    if (vm.screen == Screen.TURN && vm.lastGain.any { it > 0 }) {
+                        key(vm.history.size) { Confetti(Modifier.fillMaxSize(), burst = true) }
+                    }
                     // Laufendes Spiel jederzeit beenden: Knopf oben rechts oder Zurueck-Taste, mit Rueckfrage.
                     val running = vm.screen == Screen.TURN || vm.screen == Screen.REVEAL
                     var confirmEnd by remember { mutableStateOf(false) }

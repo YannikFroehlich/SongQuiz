@@ -318,12 +318,12 @@ private fun ModeCard(
     }
     val shape = RoundedCornerShape(22.dp)
     val bg by animateColorAsState(if (selected) Brand.Coral.copy(alpha = 0.16f) else Brand.PanelHigh, label = "modeBg")
-    // Ausgewaehlt: leuchtender Verlaufsrand in den Markenfarben.
+    // Ausgewaehlt: leuchtender Verlaufsrand in den Markenfarben. Kein Schatten: Der schiene durch den
+    // halbdurchsichtigen Hintergrund als dunkles Rechteck.
     val border = if (selected) Brush.linearGradient(listOf(Brand.Coral, Brand.Sun, Brand.Pink)) else SolidColor(Brand.Line)
     Column(
         modifier
             .fillMaxHeight()
-            .then(if (selected) Modifier.shadow(16.dp, shape, ambientColor = Brand.Coral, spotColor = Brand.Coral) else Modifier)
             .clip(shape)
             .background(bg)
             .border(2.dp, border, shape)
@@ -344,6 +344,7 @@ private fun ModeCard(
                 Text("ⓘ", color = Brand.Muted, fontSize = 20.sp)
             }
         }
+        // Roboto statt Unbounded: In der halben Kartenbreite braeche "Jahres-Duell" sonst mitten im Wort um.
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Brand.Muted)
     }
