@@ -586,6 +586,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     // Bonusrunde: jeder 5. Song zaehlt doppelt.
     val bonus get() = bonusRounds && !hitster && game.bonus
 
+    val streaks get() = game.streaks
+
+    // So viel bringt "Weiter" dem Spieler fuer points: in der Bonusrunde doppelt, dazu ggf. der Serien-Bonus.
+    fun gain(player: Int?, points: Int): Int {
+        val p = if (bonus) 2 * points else points
+        return p + (player?.let { game.streakBonus(it, p) } ?: 0)
+    }
+
     // Ziel erreicht, aber Gleichstand an der Spitze: Es wird weitergespielt.
     val tiebreak get() = game.reached(target) && game.tied
 

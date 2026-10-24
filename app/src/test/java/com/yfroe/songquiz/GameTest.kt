@@ -106,6 +106,7 @@ class GameTest {
             starter = 1,
             answers = listOf(-1 to 0),
             exactYears = listOf(0, 2),
+            streaks = listOf(2, 0),
         )
         assertEquals(Triple(g, listOf(5L, 6L, 7L), 2), gameOf(gameJson(g, listOf(5L, 6L, 7L), 2)))
     }
@@ -186,18 +187,45 @@ class GameTest {
     }
 
     @Test
+    fun everyThirdScoredSongInARowGivesStreakBonus() {
+        // Spieler 0 punktet 3x hintereinander (Spieler 1 dazwischen ohne Punkte): beim 3. Mal +1
+        var g = Game(listOf(0, 0))
+        repeat(3) { g = g.scored(song, answering = 0, points = 2).scored(song, answering = 1, points = 0) }
+        assertEquals(listOf(7, 0), g.scores)
+        assertEquals(listOf(3, 0), g.streaks)
+        assertEquals(0 to 3, g.answers[4]) // der Bonus zaehlt beim "Besten Song" mit
+        // Ohne Punkte beginnt die Serie von vorn
+        assertEquals(0, g.scored(song, answering = 0, points = 0).streaks[0])
+        // Buzzer: Wer nicht antwortet, verliert seine Serie. Hitster aendert nichts.
+        val streaky = Game(listOf(0, 0), streaks = listOf(2, 2))
+        val buzzed = streaky.scored(song, answering = 1, points = 2, buzzer = true)
+        assertEquals(listOf(0, 3), buzzed.scores)
+        assertEquals(listOf(0, 3), buzzed.streaks)
+        assertEquals(listOf(2, 2), streaky.placed(song, right = true, named = false).streaks)
+        // Duell: der Bonus kommt zu den Duellpunkten, wer leer ausgeht, beginnt von vorn
+        val duel = streaky.dueled(song, mapOf(0 to 1), exact = emptySet())
+        assertEquals(listOf(2, 0), duel.scores)
+        assertEquals(listOf(3, 0), duel.streaks)
+    }
+
+    @Test
     fun playersJoinAndLeave() {
-        val g = Game(listOf(5, 3, 7), tokens = listOf(1, 2, 3), turn = 1, starter = 2, answers = listOf(1 to 3, 2 to 1), exactYears = listOf(4, 0, 1))
+        val g = Game(
+            listOf(5, 3, 7), tokens = listOf(1, 2, 3), turn = 1, starter = 2, answers = listOf(1 to 3, 2 to 1),
+            exactYears = listOf(4, 0, 1), streaks = listOf(2, 0, 1),
+        )
         val joined = g.withPlayer(listOf(card(1980)), startTokens = 2)
         assertEquals(listOf(5, 3, 7, 1), joined.scores)
         assertEquals(listOf(card(1980)), joined.timelines[3])
         assertEquals(listOf(1, 2, 3, 2), joined.tokens)
         assertEquals(listOf(4, 0, 1, 0), joined.exactYears)
+        assertEquals(listOf(2, 0, 1, 0), joined.streaks)
         // Spieler 0 geht: alle ruecken vor, der am Zug bleibt am Zug
         val left = g.without(0)
         assertEquals(listOf(3, 7), left.scores)
         assertEquals(listOf(2, 3), left.tokens)
         assertEquals(listOf(0, 1), left.exactYears)
+        assertEquals(listOf(0, 1), left.streaks)
         assertEquals(0, left.turn)
         assertEquals(1, left.starter)
         assertEquals(listOf(0 to 3, 1 to 1), left.answers)

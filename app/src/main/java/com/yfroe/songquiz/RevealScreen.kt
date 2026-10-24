@@ -230,7 +230,7 @@ private fun ClassicScoring(vm: GameViewModel, song: Song, color: Color) {
     val points = if (vm.hint) maxOf(hits - 1, 0) else hits
     if (vm.hint) Text("Tipp genommen: −1 Punkt", style = MaterialTheme.typography.bodySmall, color = Brand.Muted)
     if (vm.bonus) Text("★ Bonusrunde: doppelte Punkte", color = Brand.Sun, fontWeight = FontWeight.Bold)
-    BigButton("Weiter  +${if (vm.bonus) 2 * points else points}", {
+    BigButton("Weiter  +${vm.gain(vm.answering, points)}", {
         vm.sound(if (points > 0) Sfx.Sound.RIGHT else Sfx.Sound.WRONG)
         vm.score(points, exact = yearExact)
     })
@@ -253,7 +253,7 @@ private fun ChoiceResult(vm: GameViewModel) {
     }
     val points = if (right) vm.choicePoints else 0
     if (vm.bonus) Text("★ Bonusrunde: doppelte Punkte", color = Brand.Sun, fontWeight = FontWeight.Bold)
-    BigButton("Weiter  +${if (vm.bonus) 2 * points else points}", { vm.score(points) })
+    BigButton("Weiter  +${vm.gain(vm.answering, points)}", { vm.score(points) })
 }
 
 // Intro und Cover: Punkte je nach Stufe, auf der aufgeloest wurde. Intro zaehlt den Titel, Cover den Kuenstler.
@@ -267,7 +267,7 @@ private fun StepResult(vm: GameViewModel) {
         textAlign = TextAlign.Center,
     )
     if (vm.bonus) Text("★ Bonusrunde: doppelte Punkte", color = Brand.Sun, fontWeight = FontWeight.Bold)
-    BigButton("✓  Erkannt  +${if (vm.bonus) 2 * points else points}", {
+    BigButton("✓  Erkannt  +${vm.gain(vm.answering, points)}", {
         vm.sound(Sfx.Sound.RIGHT)
         vm.score(points)
     })
@@ -287,7 +287,7 @@ private fun DuelResult(vm: GameViewModel) {
     } else {
         vm.scores.indices.forEach { i ->
             val guess = vm.guesses[i]?.takeIf { it.length == 4 }?.toIntOrNull()
-            val points = result[i]?.let { if (vm.bonus) 2 * it else it }
+            val points = result[i]?.let { vm.gain(i, it) }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Avatar(initial(vm, i), playerColor(i), 32.dp, ring = points != null)
                 Text(vm.name(i), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -412,7 +412,8 @@ internal fun Scoreboard(vm: GameViewModel, modifier: Modifier = Modifier) {
                 Avatar(initial(vm, i), color, 36.dp, ring = i == vm.answering && vm.screen != Screen.END)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        vm.name(i) + (if (vm.hitster) "  · ${vm.tokens[i]} Token" else "") + if (score > 0 && score == best) "  👑" else "",
+                        vm.name(i) + (if (vm.hitster) "  · ${vm.tokens[i]} Token" else "") +
+                            (if (vm.streaks[i] >= 2) "  🔥${vm.streaks[i]}" else "") + if (score > 0 && score == best) "  👑" else "",
                         fontWeight = if (i == vm.answering) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

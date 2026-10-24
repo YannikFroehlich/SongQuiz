@@ -109,6 +109,9 @@ internal fun Turn(vm: GameViewModel) {
     }
     if (vm.bonus) Text("★ Bonusrunde: doppelte Punkte", Modifier.enter(0), color = Brand.Sun, fontWeight = FontWeight.Bold)
     if (vm.tiebreak) Text("⚔ Stechen: Gleichstand an der Spitze", Modifier.enter(0), color = Brand.Coral, fontWeight = FontWeight.Bold)
+    // Serien-Bonus: Der naechste Song mit Punkten waere der 3. (6., 9. ...) in Folge.
+    val streak = who?.let { vm.streaks[it] } ?: 0
+    if (streak % 3 == 2) Text("🔥 $streak in Folge – mit Punkten jetzt +1", Modifier.enter(0), color = Brand.Orange, fontWeight = FontWeight.Bold)
 
     // Im Querformat kleiner, damit Platte und Countdown ohne Scrollen auf den Bildschirm passen.
     val vinylSize = if (isLandscape()) Modifier.widthIn(max = 220.dp) else Modifier

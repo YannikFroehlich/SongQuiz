@@ -80,8 +80,10 @@ data class Game(
     val answers: List<Pair<Int, Int>> = emptyList(),
     // Pro Spieler: wie oft das Jahr genau getroffen. Fuer die Highlights.
     val exactYears: List<Int> = List(scores.size) { 0 },
+    // Pro Spieler: Songs in Folge mit Punkten, fuer den Serien-Bonus (siehe streakBonus).
+    val streaks: List<Int> = List(scores.size) { 0 },
 ) {
-    // Song gewertet: answering bekommt points, owner die Karte in die Zeitleiste und dafuer 1 Punkt.
+    // Song gewertet: answering bekommt points (und ggf. den Serien-Bonus), owner die Karte in die Zeitleiste und dafuer 1 Punkt.
     // Danach ist der Naechste dran, ausser beim Buzzer (dort bestimmt das Druecken, wer antwortet).
     // exact = answering hat das Jahr genau getroffen.
     fun scored(
@@ -98,28 +100,40 @@ data class Game(
             t[owner] = (t[owner] + card).sortedBy { it.year }
             s[owner]++
         }
-        if (answering != null) s[answering] += points
+        val extra = answering?.let { streakBonus(it, points) } ?: 0
+        if (answering != null) s[answering] += points + extra
+        // Wer mitgeraten hat: beim Buzzer alle, sonst der Antwortende. Hitster (keiner antwortet) zaehlt keine Serien.
+        val guessed = if (buzzer) scores.indices.associateWith { if (it == answering) points else 0 } else answering?.let { mapOf(it to points) }.orEmpty()
         return copy(
             scores = s,
             timelines = t,
             history = if (card != null) history + card else history,
-            answers = if (card != null) answers + ((answering ?: -1) to if (answering != null) points else 0) else answers,
+            answers = if (card != null) answers + ((answering ?: -1) to if (answering != null) points + extra else 0) else answers,
             exactYears = exactYears.mapIndexed { i, n -> if (exact && i == answering) n + 1 else n },
             turn = if (buzzer) turn else (turn + 1) % scores.size,
+            streaks = streaksAfter(guessed),
         )
     }
 
     // Jahres-Duell: alle schaetzen gleichzeitig, points pro Spieler (siehe duelPoints), exact = wer das Jahr
     // genau hatte. Kein Zugwechsel. Fuer die Highlights zaehlt der Spieler mit den meisten Punkten.
     fun dueled(card: Card?, points: Map<Int, Int>, exact: Set<Int>): Game {
-        val best = points.maxByOrNull { it.value }
+        val total = points.mapValues { (p, n) -> n + streakBonus(p, n) }
+        val best = total.maxByOrNull { it.value }
         return copy(
-            scores = scores.mapIndexed { i, s -> s + (points[i] ?: 0) },
+            scores = scores.mapIndexed { i, s -> s + (total[i] ?: 0) },
             history = if (card != null) history + card else history,
             answers = if (card != null) answers + ((best?.key ?: -1) to (best?.value ?: 0)) else answers,
             exactYears = exactYears.mapIndexed { i, n -> if (i in exact) n + 1 else n },
+            streaks = streaksAfter(scores.indices.associateWith { points[it] ?: 0 }),
         )
     }
+
+    // Serien-Bonus: Wird dieser Song mit Punkten der 3., 6., 9. ... in Folge, gibt es 1 Punkt extra.
+    fun streakBonus(player: Int, points: Int) = if (points > 0 && streaks[player] % 3 == 2) 1 else 0
+
+    // Serien nach einem Song: Wer mitgeraten hat, zaehlt mit Punkten weiter, ohne Punkte beginnt er von vorn.
+    private fun streaksAfter(points: Map<Int, Int>) = streaks.mapIndexed { i, n -> points[i]?.let { if (it > 0) n + 1 else 0 } ?: n }
 
     // Neuer Spieler mitten im Spiel: hinten dran, mit seinen Startkarten (Hitster) als Punkten.
     fun withPlayer(start: List<Card>, startTokens: Int) = copy(
@@ -127,6 +141,7 @@ data class Game(
         timelines = timelines + listOf(start),
         tokens = tokens + startTokens,
         exactYears = exactYears + 0,
+        streaks = streaks + 0,
     )
 
     // Spieler i geht, mit Punkten und Karten. Wer nach ihm kam, rueckt eine Nummer vor;
@@ -139,6 +154,7 @@ data class Game(
             timelines = timelines.filterIndexed { k, _ -> k != i },
             tokens = tokens.filterIndexed { k, _ -> k != i },
             exactYears = exactYears.filterIndexed { k, _ -> k != i },
+            streaks = streaks.filterIndexed { k, _ -> k != i },
             answers = answers.map { (p, points) -> (if (p == i) -1 else shift(p)) to points },
             turn = shift(turn) % left,
             starter = shift(starter) % left,
@@ -255,6 +271,7 @@ fun gameJson(game: Game, deck: List<Long>, pos: Int): JSONObject = JSONObject()
     .put("tokens", JSONArray(game.tokens))
     .put("answers", JSONArray(game.answers.map { JSONArray(listOf(it.first, it.second)) }))
     .put("exact", JSONArray(game.exactYears))
+    .put("streaks", JSONArray(game.streaks))
 
 fun gameOf(json: JSONObject): Triple<Game, List<Long>, Int> {
     val scores = json.getJSONArray("scores")
@@ -272,6 +289,7 @@ fun gameOf(json: JSONObject): Triple<Game, List<Long>, Int> {
         answers = json.optJSONArray("answers")?.let { a -> List(a.length()) { a.getJSONArray(it).let { p -> p.getInt(0) to p.getInt(1) } } }
             ?: emptyList(),
         exactYears = List(scores.length()) { json.optJSONArray("exact")?.optInt(it) ?: 0 },
+        streaks = List(scores.length()) { json.optJSONArray("streaks")?.optInt(it) ?: 0 },
     )
     return Triple(game, List(deck.length()) { deck.getLong(it) }, json.getInt("pos"))
 }
