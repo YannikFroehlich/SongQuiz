@@ -150,7 +150,11 @@ internal fun Setup(vm: GameViewModel) {
 
     PaneBreak()
     Section("Playlist", Modifier.enter(3)) {
-        Text("Mehrere antippen, um sie zu mischen", style = MaterialTheme.typography.bodySmall, color = Brand.Muted)
+        Text(
+            "Mehrere antippen, um sie zu mischen. Eine bleibt immer ausgewählt. „Alles gemischt“ enthält schon alle Jahrzehnte.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Brand.Muted,
+        )
         FlowRow(
             maxItemsInEachRow = 2,
             horizontalArrangement = Arrangement.spacedBy(12.dp),

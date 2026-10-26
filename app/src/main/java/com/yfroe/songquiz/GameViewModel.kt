@@ -363,9 +363,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         add(p.title, p.id)
     }
 
+    // Neue Playlist kommt zur Auswahl dazu. Ersetzen wuerde die vorher gewaehlten still abwaehlen.
     private fun add(title: String, id: Long) {
         playlists += title to listOf(id)
-        chosen = setOf(playlists.lastIndex)
+        chosen = chosen + playlists.lastIndex
         saveCustomPlaylists()
     }
 
