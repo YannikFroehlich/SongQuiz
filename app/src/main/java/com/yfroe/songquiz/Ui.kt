@@ -3,6 +3,7 @@ package com.yfroe.songquiz
 import android.content.res.Configuration
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -64,6 +65,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -101,13 +103,17 @@ object Brand {
     val Mint = Color(0xFF06D6A0)
     val Sky = Color(0xFF4CC9F0)
     val Violet = Color(0xFF9B5DE5)
+    val Lime = Color(0xFFB5E48C)
     val Text = Color(0xFFF5F2EA)
     val Muted = Color(0xFF9C9AB3)
     val Wrong = Color(0xFFFF6B6B)
+
+    // Einmal durch alle Partyfarben, fuer Regenbogen-Kanten, Titel und Equalizer.
+    val Rainbow = listOf(Coral, Orange, Sun, Mint, Sky, Violet, Pink)
 }
 
 private val playerColors = listOf(
-    Brand.Coral, Brand.Sun, Brand.Mint, Brand.Sky, Brand.Violet, Brand.Orange, Brand.Pink, Color(0xFFB5E48C),
+    Brand.Coral, Brand.Sun, Brand.Mint, Brand.Sky, Brand.Violet, Brand.Orange, Brand.Pink, Brand.Lime,
 )
 
 fun playerColor(i: Int) = playerColors[i % playerColors.size]
@@ -175,7 +181,10 @@ fun SongQuizTheme(content: @Composable () -> Unit) {
 // es beim Neustart der Runde nicht springt).
 private class FloatingNote(val x: Float, val offset: Float, val laps: Int, val glyph: String, val big: Boolean, val color: Color)
 
-// Langsam wandernde Farbflecken und aufsteigende Noten; die Hauptfarbe folgt dem Spieler, der dran ist.
+// Funkelnder Punkt im Hintergrund: Position 0..1, beats = Funkeln pro Runde (ganzzahlig, damit es nahtlos weiterlaeuft).
+private class Sparkle(val x: Float, val y: Float, val beats: Int, val offset: Float, val radius: Float, val color: Color)
+
+// Langsam wandernde Farbflecken, funkelnde Punkte und aufsteigende Noten; die Hauptfarbe folgt dem Spieler, der dran ist.
 // beat: Solange Musik laeuft, pulsieren die Flecken im Takt (120 BPM) und die Noten leuchten etwas mehr.
 @Composable
 fun AnimatedBackground(accent: Color, beat: Boolean = false, content: @Composable BoxScope.() -> Unit) {
@@ -199,6 +208,14 @@ fun AnimatedBackground(accent: Color, beat: Boolean = false, content: @Composabl
             )
         }
     }
+    val sparkles = remember {
+        List(28) {
+            Sparkle(
+                x = Random.nextFloat(), y = Random.nextFloat(), beats = 4 + Random.nextInt(6), offset = Random.nextFloat() * 6.3f,
+                radius = 1.5f + Random.nextFloat() * 2f, color = Brand.Rainbow.random(),
+            )
+        }
+    }
     Box(
         Modifier
             .fillMaxSize()
@@ -210,10 +227,19 @@ fun AnimatedBackground(accent: Color, beat: Boolean = false, content: @Composabl
                     tint,
                     Offset(size.width * (0.2f + 0.15f * cos(a)), size.height * (0.1f + 0.06f * sin(a))),
                     size.width * (1f + 0.08f * beatNow),
-                    0.26f + 0.14f * beatNow,
+                    0.32f + 0.14f * beatNow,
                 )
-                glow(Brand.Violet, Offset(size.width * (0.95f + 0.08f * sin(a)), size.height * (0.55f + 0.08f * cos(a))), size.width * 0.9f, 0.26f)
-                glow(Brand.Sky, Offset(size.width * (0.1f + 0.1f * sin(a + 2f)), size.height * (0.98f + 0.04f * cos(a))), size.width * 0.8f, 0.26f)
+                glow(Brand.Violet, Offset(size.width * (0.95f + 0.08f * sin(a)), size.height * (0.55f + 0.08f * cos(a))), size.width * 0.9f, 0.32f)
+                glow(Brand.Sky, Offset(size.width * (0.1f + 0.1f * sin(a + 2f)), size.height * (0.98f + 0.04f * cos(a))), size.width * 0.8f, 0.30f)
+                glow(Brand.Pink, Offset(size.width * (0.05f + 0.1f * cos(a + 1f)), size.height * (0.5f + 0.1f * sin(a + 1f))), size.width * 0.7f, 0.22f)
+                glow(Brand.Sun, Offset(size.width * (0.9f + 0.08f * cos(a + 3f)), size.height * (0.12f + 0.05f * sin(a + 3f))), size.width * 0.55f, 0.16f)
+                sparkles.forEach { s ->
+                    val twinkle = 0.5f + 0.5f * sin(a * s.beats + s.offset)
+                    val c = Offset(s.x * size.width, s.y * size.height)
+                    val r = s.radius.dp.toPx() * (0.6f + 0.6f * twinkle)
+                    drawCircle(Brush.radialGradient(listOf(s.color.copy(alpha = 0.35f * twinkle), Color.Transparent), c, r * 4), r * 4, c)
+                    drawCircle(s.color.copy(alpha = 0.25f + 0.6f * twinkle), r, c)
+                }
                 notes.forEach { n ->
                     // Nur 4 verschiedene Texte: Die misst der TextMeasurer einmal und holt sie danach aus seinem Cache.
                     val text = measurer.measure(n.glyph, TextStyle(fontSize = if (n.big) 34.sp else 22.sp, fontWeight = FontWeight.Bold))
@@ -389,7 +415,9 @@ fun Equalizer(active: Boolean, color: Color, modifier: Modifier = Modifier) {
         val w = size.width / (bars.size * 2 - 1)
         bars.forEachIndexed { i, bar ->
             val h = size.height * (if (active) bar.value else 0.2f)
-            drawRoundRect(color, Offset(i * 2 * w, size.height - h), Size(w, h), CornerRadius(w / 2))
+            // Erster Balken in der Spielerfarbe, die anderen bunt.
+            val c = if (i == 0) color else listOf(Brand.Sun, Brand.Mint, Brand.Sky)[i - 1]
+            drawRoundRect(c, Offset(i * 2 * w, size.height - h), Size(w, h), CornerRadius(w / 2))
         }
     }
 }
@@ -402,11 +430,13 @@ fun BigButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    colors: List<Color> = listOf(Brand.Coral, Brand.Pink),
+    colors: List<Color> = listOf(Brand.Coral, Brand.Pink, Brand.Orange),
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val shine = rememberInfiniteTransition(label = "shine")
-        .animateFloat(-0.5f, 2.5f, infiniteRepeatable(tween(3200, easing = LinearEasing)), label = "shine")
+    val transition = rememberInfiniteTransition(label = "shine")
+    val shine = transition.animateFloat(-0.5f, 2.5f, infiniteRepeatable(tween(3200, easing = LinearEasing)), label = "shine")
+    // Die Farben fliessen endlos von rechts nach links (Repeated, mit der ersten Farbe am Ende, damit es nahtlos ist).
+    val flow = transition.animateFloat(0f, 1f, infiniteRepeatable(tween(4000, easing = LinearEasing)), label = "flow")
     Box(
         modifier
             .fillMaxWidth()
@@ -415,8 +445,10 @@ fun BigButton(
             .graphicsLayer { alpha = if (enabled) 1f else 0.35f }
             .then(if (enabled) Modifier.shadow(18.dp, CircleShape, ambientColor = colors.first(), spotColor = colors.last()) else Modifier)
             .clip(CircleShape)
-            .background(Brush.horizontalGradient(colors))
             .drawWithContent {
+                val period = size.width * 1.5f
+                val x = -flow.value * period
+                drawRect(Brush.linearGradient(colors + colors.first(), Offset(x, 0f), Offset(x + period, 0f), TileMode.Repeated))
                 drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Transparent), endY = size.height * 0.6f))
                 if (enabled) {
                     val x = shine.value * size.width
@@ -478,20 +510,30 @@ fun RoundButton(text: String, onClick: () -> Unit, enabled: Boolean = true, size
     }
 }
 
-// Glas-Panel mit Lichtkante; vor dem Titel ein kleiner Streifen in den Markenfarben.
+private val EdgeColors = Brand.Rainbow.map { it.copy(alpha = 0.6f) }
+
+// Glas-Panel mit bunter Kante, deren Regenbogen langsam ums Panel kreist; vor dem Titel ein kleiner Farbstreifen.
 @Composable
 fun Section(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(28.dp)
+    val spin = rememberInfiniteTransition(label = "edge")
+        .animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "edge")
     Column(
         modifier
             .fillMaxWidth()
             .clip(shape)
             .background(Brush.verticalGradient(listOf(Brand.PanelHigh.copy(alpha = 0.80f), Brand.Panel.copy(alpha = 0.92f))))
-            .border(
-                1.dp,
-                Brush.linearGradient(listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.03f), Color.White.copy(alpha = 0.08f))),
-                shape,
-            )
+            .drawWithContent {
+                drawContent()
+                // Verlauf, dessen Richtung sich dreht; die Haelfte des Strichs ausserhalb schneidet clip ab.
+                val r = size.maxDimension / 2
+                val dir = Offset(cos(spin.value) * r, sin(spin.value) * r)
+                drawRoundRect(
+                    Brush.linearGradient(EdgeColors, center - dir, center + dir),
+                    cornerRadius = CornerRadius(28.dp.toPx()),
+                    style = Stroke(3.dp.toPx()),
+                )
+            }
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -505,10 +547,28 @@ fun Section(title: String, modifier: Modifier = Modifier, content: @Composable C
 
 @Composable
 fun Avatar(letter: String, color: Color, size: Dp, ring: Boolean = false) {
+    // ring: Wer dran ist oder gewonnen hat, bekommt einen kreisenden Regenbogenring.
+    val spin = if (ring) {
+        rememberInfiniteTransition(label = "ring").animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(2500, easing = LinearEasing)), label = "ring")
+    } else {
+        null
+    }
     Box(
         Modifier
             .size(size)
-            .then(if (ring) Modifier.border(2.dp, Color.White, CircleShape).padding(3.dp) else Modifier)
+            .then(
+                if (spin != null) {
+                    Modifier
+                        .drawBehind {
+                            val r = size.toPx() / 2
+                            val dir = Offset(cos(spin.value) * r, sin(spin.value) * r)
+                            drawCircle(Brush.linearGradient(Brand.Rainbow, center - dir, center + dir), r - 1.25.dp.toPx(), style = Stroke(2.5.dp.toPx()))
+                        }
+                        .padding(4.dp)
+                } else {
+                    Modifier
+                },
+            )
             .clip(CircleShape)
             .background(Brush.linearGradient(listOf(color, color.copy(alpha = 0.7f))))
             .background(Gloss),
@@ -587,19 +647,41 @@ fun ToggleChip(label: String, on: Boolean, color: Color, onToggle: () -> Unit) {
     }
 }
 
-// Einblenden von unten, gestaffelt nach index - fuer die Elemente eines Bildschirms.
+// Schiesst etwas ueber das Ziel hinaus und federt zurueck.
+private val Overshoot = CubicBezierEasing(0.34f, 1.45f, 0.64f, 1f)
+
+// Einblenden von unten, gestaffelt nach index - fuer die Elemente eines Bildschirms. Waechst dabei leicht und federt nach.
 @Composable
 fun Modifier.enter(index: Int): Modifier {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val p by animateFloatAsState(
         if (shown) 1f else 0f,
-        tween(450, delayMillis = 70 * index, easing = FastOutSlowInEasing),
+        tween(600, delayMillis = 70 * index, easing = Overshoot),
         label = "enter",
     )
     return graphicsLayer {
-        alpha = p
-        translationY = (1 - p) * 40.dp.toPx()
+        alpha = p.coerceIn(0f, 1f)
+        translationY = (1 - p) * 48.dp.toPx()
+        scaleX = 0.9f + 0.1f * p
+        scaleY = scaleX
+    }
+}
+
+// Ueberschrift, deren Buchstaben in Regenbogenfarben als Welle auf und ab huepfen.
+@Composable
+fun WavyTitle(text: String, style: TextStyle, modifier: Modifier = Modifier) {
+    val wave = rememberInfiniteTransition(label = "wave")
+        .animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(2200, easing = LinearEasing)), label = "wave")
+    Row(modifier) {
+        text.forEachIndexed { i, letter ->
+            Text(
+                letter.toString(),
+                Modifier.graphicsLayer { translationY = sin(wave.value - i * 0.55f) * 5.dp.toPx() },
+                style = style,
+                color = Brand.Rainbow[i % Brand.Rainbow.size],
+            )
+        }
     }
 }
 

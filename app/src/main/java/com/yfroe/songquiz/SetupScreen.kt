@@ -1,7 +1,8 @@
 package com.yfroe.songquiz
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -37,6 +38,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,7 +54,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
@@ -71,20 +72,7 @@ internal fun Setup(vm: GameViewModel) {
     ) {
         Vinyl(spinning = true, labelColor = Brand.Sun, modifier = Modifier.size(76.dp))
         Column {
-            // Der Verlauf wandert endlos durch den Schriftzug (Repeated: nach einer Breite ist er wieder am Anfang).
-            val shift = rememberInfiniteTransition(label = "title")
-                .animateFloat(0f, 600f, infiniteRepeatable(tween(4000, easing = LinearEasing)), label = "shift")
-            Text(
-                "Song-Quiz",
-                style = MaterialTheme.typography.displaySmall.copy(
-                    brush = Brush.linearGradient(
-                        listOf(Brand.Coral, Brand.Sun, Brand.Pink, Brand.Coral),
-                        start = Offset(shift.value, 0f),
-                        end = Offset(shift.value + 600f, 0f),
-                        tileMode = TileMode.Repeated,
-                    ),
-                ),
-            )
+            WavyTitle("Song-Quiz", MaterialTheme.typography.displaySmall)
             Text("Das Musik-Partyspiel", color = Brand.Muted)
         }
     }
@@ -122,34 +110,34 @@ internal fun Setup(vm: GameViewModel) {
 
     Section("Modus", Modifier.enter(2)) {
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ModeCard(vm, Mode.CLASSIC, "Klassisch", "Künstler, Titel und Jahr raten", Modifier.weight(1f)) {
+            ModeCard(vm, Mode.CLASSIC, "Klassisch", "Künstler, Titel und Jahr raten", Brand.Sun, Modifier.weight(1f)) {
                 Vinyl(spinning = vm.mode == Mode.CLASSIC, labelColor = Brand.Sun, modifier = Modifier.size(40.dp))
             }
-            ModeCard(vm, Mode.HITSTER, "Hitster", "Songs in die eigene Zeitleiste legen", Modifier.weight(1f)) {
+            ModeCard(vm, Mode.HITSTER, "Hitster", "Songs in die eigene Zeitleiste legen", Brand.Sky, Modifier.weight(1f)) {
                 TimelineGlyph()
             }
         }
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ModeCard(vm, Mode.BUZZER, "Buzzer", "Alle raten gleichzeitig – wer zuerst drückt, antwortet", Modifier.weight(1f)) {
+            ModeCard(vm, Mode.BUZZER, "Buzzer", "Alle raten gleichzeitig – wer zuerst drückt, antwortet", Brand.Coral, Modifier.weight(1f)) {
                 Avatar("!", Brand.Coral, 40.dp)
             }
-            ModeCard(vm, Mode.MIXED, "Gemischt", "Jeder seinen Modus – Kinder Multiple Choice, Profis Intro", Modifier.weight(1f)) {
+            ModeCard(vm, Mode.MIXED, "Gemischt", "Jeder seinen Modus – Kinder Multiple Choice, Profis Intro", Brand.Pink, Modifier.weight(1f)) {
                 Avatar("⇄", Brand.Pink, 40.dp)
             }
         }
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ModeCard(vm, Mode.CHOICE, "Multiple Choice", "4 Antworten, eine ist richtig – auch für Nicht-Experten", Modifier.weight(1f)) {
-                Avatar("?", Brand.Sky, 40.dp)
+            ModeCard(vm, Mode.CHOICE, "Multiple Choice", "4 Antworten, eine ist richtig – auch für Nicht-Experten", Brand.Lime, Modifier.weight(1f)) {
+                Avatar("?", Brand.Lime, 40.dp)
             }
-            ModeCard(vm, Mode.DUEL, "Jahres-Duell", "Alle schätzen das Jahr, wer am nächsten dran ist, punktet", Modifier.weight(1f)) {
-                Avatar("±", Brand.Sun, 40.dp)
+            ModeCard(vm, Mode.DUEL, "Jahres-Duell", "Alle schätzen das Jahr, wer am nächsten dran ist, punktet", Brand.Orange, Modifier.weight(1f)) {
+                Avatar("±", Brand.Orange, 40.dp)
             }
         }
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ModeCard(vm, Mode.SNIPPET, "Intro", "Erst 1 Sekunde, dann immer mehr – je früher erkannt, desto mehr Punkte", Modifier.weight(1f)) {
+            ModeCard(vm, Mode.SNIPPET, "Intro", "Erst 1 Sekunde, dann immer mehr – je früher erkannt, desto mehr Punkte", Brand.Mint, Modifier.weight(1f)) {
                 Avatar("1s", Brand.Mint, 40.dp)
             }
-            ModeCard(vm, Mode.PIXEL, "Cover", "Verpixeltes Album-Cover, wird immer schärfer – wer ist das?", Modifier.weight(1f)) {
+            ModeCard(vm, Mode.PIXEL, "Cover", "Verpixeltes Album-Cover, wird immer schärfer – wer ist das?", Brand.Violet, Modifier.weight(1f)) {
                 Avatar("▦", Brand.Violet, 40.dp)
             }
         }
@@ -303,6 +291,7 @@ private fun ModeCard(
     mode: Mode,
     title: String,
     subtitle: String,
+    color: Color,
     modifier: Modifier,
     icon: @Composable () -> Unit,
 ) {
@@ -317,22 +306,43 @@ private fun ModeCard(
         )
     }
     val shape = RoundedCornerShape(22.dp)
-    val bg by animateColorAsState(if (selected) Brand.Coral.copy(alpha = 0.16f) else Brand.PanelHigh, label = "modeBg")
-    // Ausgewaehlt: leuchtender Verlaufsrand in den Markenfarben. Kein Schatten: Der schiene durch den
-    // halbdurchsichtigen Hintergrund als dunkles Rechteck.
-    val border = if (selected) Brush.linearGradient(listOf(Brand.Coral, Brand.Sun, Brand.Pink)) else SolidColor(Brand.Line)
+    // Jede Karte leuchtet von oben in ihrer Farbe, ausgewaehlt kraeftiger und mit Rand in Farbe und Weiss.
+    // Kein Schatten: Der schiene durch den halbdurchsichtigen Hintergrund als dunkles Rechteck.
+    val glow by animateFloatAsState(if (selected) 1f else 0f, label = "modeGlow")
+    val border = if (selected) Brush.linearGradient(listOf(color, Color.White.copy(alpha = 0.85f), color)) else SolidColor(color.copy(alpha = 0.3f))
+    // Symbol huepft beim Auswaehlen und wippt danach sanft.
+    val bounce = remember { Animatable(1f) }
+    LaunchedEffect(selected) {
+        if (selected) {
+            bounce.snapTo(0.6f)
+            bounce.animateTo(1f, spring(dampingRatio = 0.3f, stiffness = 300f))
+        }
+    }
+    // Nur die ausgewaehlte Karte bekommt eine Endlos-Animation, die anderen kosten keine Frames.
+    val wiggle = if (selected) {
+        rememberInfiniteTransition(label = "wiggle")
+            .animateFloat(-7f, 7f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "wiggle")
+    } else {
+        null
+    }
     Column(
         modifier
             .fillMaxHeight()
             .clip(shape)
-            .background(bg)
+            .background(Brush.verticalGradient(listOf(color.copy(alpha = 0.16f + 0.18f * glow), Brand.PanelHigh.copy(alpha = 0.9f))))
             .border(2.dp, border, shape)
             .selectable(selected, role = Role.RadioButton, onClick = { vm.mode = mode })
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            icon()
+            Box(
+                Modifier.graphicsLayer {
+                    scaleX = bounce.value
+                    scaleY = bounce.value
+                    rotationZ = wiggle?.value ?: 0f
+                },
+            ) { icon() }
             Spacer(Modifier.weight(1f))
             Box(
                 Modifier
