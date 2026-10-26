@@ -1111,7 +1111,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun getJson(url: String) = withContext(Dispatchers.IO) {
         // MusicBrainz sperrt Anfragen ohne aussagekraeftigen User-Agent.
-        val connection = connect(url).apply { setRequestProperty("User-Agent", "SongQuiz/0.1 (private Android app)") }
+        val connection = connect(url).apply { setRequestProperty("User-Agent", "SongQuiz/${BuildConfig.VERSION_NAME} (private Android app)") }
         JSONObject(connection.getInputStream().bufferedReader().use { it.readText() }).also { json ->
             // Deezer meldet Fehler (z.B. Quota) mit HTTP 200 und einem "error"-Objekt.
             json.optJSONObject("error")?.let { throw IOException(it.optString("message")) }

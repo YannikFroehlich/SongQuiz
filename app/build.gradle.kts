@@ -9,6 +9,12 @@ if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
 }
 
+// Version = Anzahl Commits, lokal und in der CI gleich (dort mit fetch-depth: 0). So ist jede neue APK hoeher
+// als die vorige und laesst sich drueber installieren. Ohne git (z.B. ZIP-Download): 1.
+val commits = runCatching {
+    providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }.standardOutput.asText.get().trim().toInt()
+}.getOrDefault(1)
+
 android {
     namespace = "com.yfroe.songquiz"
     compileSdk = 37
@@ -17,12 +23,13 @@ android {
         applicationId = "com.yfroe.songquiz"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = commits
+        versionName = "$commits"
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true // BuildConfig.VERSION_NAME fuers Setup
     }
 
     compileOptions {

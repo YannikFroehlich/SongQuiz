@@ -259,6 +259,8 @@ internal fun Setup(vm: GameViewModel) {
 
     BigButton(if (vm.busy) "Lädt…" else "Spiel starten", vm::start, Modifier.enter(5), enabled = !vm.busy)
     if (vm.stats.isNotEmpty()) SoftButton("Statistik", vm::showStats, Modifier.fillMaxWidth().enter(5))
+    // Zum Pruefen, ob die neue APK wirklich drauf ist.
+    Text("Version ${BuildConfig.VERSION_NAME}", Modifier.enter(5), style = MaterialTheme.typography.bodySmall, color = Brand.Muted)
 }
 
 // Spielregeln hinter dem "ⓘ" jeder Modus-Karte, fuer Gaeste, die das Spiel noch nicht kennen.
