@@ -187,6 +187,7 @@ internal fun Turn(vm: GameViewModel) {
                 vm.duel -> "Aus welchem Jahr? Wer am nächsten dran ist, punktet."
                 vm.snippet -> "Welcher Titel? Je früher erkannt, desto mehr Punkte."
                 vm.pixel -> "Wer ist das? Je früher erkannt, desto mehr Punkte."
+                vm.higher -> "Älter oder neuer als der vorherige Song?"
                 !vm.hitster ->"Künstler, Titel und Jahr raten!"
                 cards.isEmpty() -> "Erste Karte – sie kommt sicher in deine Zeitleiste."
                 else -> "Wo gehört der Song in deine Zeitleiste?"
@@ -252,6 +253,16 @@ internal fun Turn(vm: GameViewModel) {
         }
     }
 
+    // Hoeher/Tiefer: der vorherige Song zum Vergleich; Antippen loest gleich auf.
+    val previous = vm.previous
+    if (vm.higher && previous != null) {
+        Section("Vorheriger Song", Modifier.enter(3)) { TimelineCard(previous, color) }
+        Row(Modifier.enter(3), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            BigButton("▼  Älter", { vm.pickNewer(false) }, Modifier.weight(1f), enabled = live, colors = listOf(Brand.Sky, Brand.Violet))
+            BigButton("▲  Neuer", { vm.pickNewer(true) }, Modifier.weight(1f), enabled = live)
+        }
+    }
+
     // Jahres-Duell: jeder tippt sein Jahr in sein Feld, verdeckt, damit beim Herumreichen keiner abschreibt.
     if (vm.duel && live) {
         vm.scores.indices.forEach { i ->
@@ -286,12 +297,15 @@ internal fun Turn(vm: GameViewModel) {
             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = color, unfocusedBorderColor = Brand.Line),
         )
     }
-    BigButton(
-        if (vm.choice) "Weiß nicht – auflösen" else "Auflösen",
-        vm::reveal,
-        Modifier.enter(3),
-        enabled = live && (cards.isEmpty() || vm.slot != null),
-    )
+    // Hoeher/Tiefer: Die beiden Tipp-Knoepfe loesen auf.
+    if (!vm.higher) {
+        BigButton(
+            if (vm.choice) "Weiß nicht – auflösen" else "Auflösen",
+            vm::reveal,
+            Modifier.enter(3),
+            enabled = live && (cards.isEmpty() || vm.slot != null),
+        )
+    }
     // Intro und Cover: jede Stufe zeigt mehr und bringt 1 Punkt weniger.
     if (vm.stepped) {
         val seconds = if (vm.snippet) " · ${SNIPPET_SECONDS[vm.step]} s" else ""

@@ -187,6 +187,16 @@ class GameTest {
     }
 
     @Test
+    fun higherLowerComparesWithPreviousYear() {
+        assertTrue(higherRight(1982, 1985, newer = true))
+        assertFalse(higherRight(1982, 1985, newer = false))
+        assertTrue(higherRight(1982, 1975, newer = false))
+        // Gleiches Jahr: beide Tipps richtig
+        assertTrue(higherRight(1982, 1982, newer = true))
+        assertTrue(higherRight(1982, 1982, newer = false))
+    }
+
+    @Test
     fun everyThirdScoredSongInARowGivesStreakBonus() {
         // Spieler 0 punktet 3x hintereinander (Spieler 1 dazwischen ohne Punkte): beim 3. Mal +1
         var g = Game(listOf(0, 0))

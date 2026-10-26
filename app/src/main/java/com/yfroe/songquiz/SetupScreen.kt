@@ -141,6 +141,11 @@ internal fun Setup(vm: GameViewModel) {
                 Avatar("▦", Brand.Violet, 40.dp)
             }
         }
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+            ModeCard(vm, Mode.HIGHER, "Höher/Tiefer", "Ist der Song älter oder neuer als der vorherige?", Brand.Sky, Modifier.weight(1f)) {
+                Avatar("⇅", Brand.Sky, 40.dp)
+            }
+        }
     }
 
     PaneBreak()
@@ -280,6 +285,9 @@ private val RULES = mapOf(
     Mode.MIXED to "Jeder wählt unter seinem Namen seinen Modus: Klassisch, Multiple Choice, Intro oder Cover – Kinder " +
         "zum Beispiel Multiple Choice, Musikprofis Intro. Reihum spielt jeder nach den Regeln seines Modus. Damit es " +
         "fair bleibt, bringt Multiple Choice hier 3 Punkte statt 2, die anderen Modi gehen bis 4.",
+    Mode.HIGHER to "Der Spieler am Zug sieht den vorherigen Song mit Jahr und tippt: Ist der neue Song älter oder neuer? " +
+        "Richtig: 1 Punkt, gleiches Jahr zählt immer. Der erste Song wird mit einer offenen Startkarte verglichen. " +
+        "Lange Serien lohnen sich wegen des Serien-Bonus.",
 )
 
 // Gemischt: diese Modi kann jeder Spieler fuer sich waehlen, mit kurzem Namen fuer die Auswahl.

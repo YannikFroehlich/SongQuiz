@@ -95,6 +95,7 @@ internal fun Reveal(vm: GameViewModel) {
             vm.choice -> ChoiceResult(vm)
             vm.duel -> DuelResult(vm)
             vm.stepped -> StepResult(vm)
+            vm.higher -> HigherResult(vm)
             vm.answering != null -> ClassicScoring(vm, song, color)
             else -> {
                 Text("Niemand wusste es.", style = MaterialTheme.typography.titleMedium, color = Brand.Muted)
@@ -321,28 +322,8 @@ private fun HitsterResult(vm: GameViewModel) {
             color = Brand.Muted,
         )
     }
-    // Rechnet bei einer Jahr-Korrektur automatisch neu, weil placedRight am Jahr haengt.
     val right = vm.placedRight
-    val haptic = LocalHapticFeedback.current
-    LaunchedEffect(right) {
-        if (right != null) {
-            haptic.performHapticFeedback(if (right) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
-            vm.sound(if (right) Sfx.Sound.RIGHT else Sfx.Sound.WRONG)
-        }
-    }
-    AnimatedContent(
-        targetState = right,
-        transitionSpec = {
-            (scaleIn(spring(dampingRatio = 0.45f, stiffness = 300f), initialScale = 0.3f) + fadeIn()) togetherWith fadeOut()
-        },
-        label = "result",
-    ) { r ->
-        when (r) {
-            null -> Text("Warte auf das Jahr…", color = Brand.Muted)
-            true -> ResultBadge("✓", "Richtig!", "Die Karte kommt in die Zeitleiste.", Brand.Mint, shake = false)
-            false -> ResultBadge("✗", "Falsch!", "Die Karte ist weg.", Brand.Wrong, shake = true)
-        }
-    }
+    YearVerdict(vm, right, "Die Karte kommt in die Zeitleiste.", "Die Karte ist weg.")
     var named by remember(vm.song) { mutableStateOf(false) }
     // Gekauft heisst nicht geraten, also auch kein Token fuers Nennen.
     if (!vm.bought) ToggleChip("+1 Token: Titel & Künstler", named, playerColor(vm.turn)) { named = !named }
@@ -360,6 +341,48 @@ private fun HitsterResult(vm: GameViewModel) {
         { vm.placeCard(named) },
         enabled = right != null,
     )
+}
+
+// Hoeher/Tiefer: richtig = 1 Punkt, nichts getippt = falsch.
+@Composable
+private fun HigherResult(vm: GameViewModel) {
+    val right = vm.higherResult
+    val than = vm.previous?.let { "als ${it.year} (${it.title})" }.orEmpty()
+    val tipped = when (vm.newer) {
+        true -> "Getippt: neuer $than"
+        false -> "Getippt: älter $than"
+        null -> "Nichts getippt."
+    }
+    YearVerdict(vm, right, tipped, tipped)
+    val points = if (right == true) 1 else 0
+    if (vm.bonus) Text("★ Bonusrunde: doppelte Punkte", color = Brand.Sun, fontWeight = FontWeight.Bold)
+    BigButton("Weiter  +${vm.gain(vm.answering, points)}", { vm.score(points) }, enabled = right != null)
+}
+
+// Richtig oder falsch, sobald das Jahr da ist, mit Ton und Vibration. Rechnet bei einer Jahr-Korrektur
+// automatisch neu, weil right am Jahr haengt.
+@Composable
+private fun YearVerdict(vm: GameViewModel, right: Boolean?, rightText: String, wrongText: String) {
+    val haptic = LocalHapticFeedback.current
+    LaunchedEffect(right) {
+        if (right != null) {
+            haptic.performHapticFeedback(if (right) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
+            vm.sound(if (right) Sfx.Sound.RIGHT else Sfx.Sound.WRONG)
+        }
+    }
+    AnimatedContent(
+        targetState = right,
+        transitionSpec = {
+            (scaleIn(spring(dampingRatio = 0.45f, stiffness = 300f), initialScale = 0.3f) + fadeIn()) togetherWith fadeOut()
+        },
+        label = "result",
+    ) { r ->
+        when (r) {
+            null -> Text("Warte auf das Jahr…", color = Brand.Muted)
+            true -> ResultBadge("✓", "Richtig!", rightText, Brand.Mint, shake = false)
+            false -> ResultBadge("✗", "Falsch!", wrongText, Brand.Wrong, shake = true)
+        }
+    }
 }
 
 @Composable

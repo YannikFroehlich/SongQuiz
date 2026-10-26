@@ -316,6 +316,9 @@ fun duelPoints(guesses: Map<Int, Int>, year: Int): Map<Int, Int> {
     return guesses.filterValues { abs(it - year) == best }.mapValues { if (best == 0) 2 else 1 }
 }
 
+// Hoeher/Tiefer: Tipp "neuer" (newer) oder "aelter" gegen das Jahr des vorherigen Songs. Gleiches Jahr zaehlt fuer beide.
+fun higherRight(previous: Int, year: Int, newer: Boolean) = if (newer) year >= previous else year <= previous
+
 // Intro: so viele Sekunden laeuft die Hoerprobe pro Stufe, immer ab ihrem Anfang.
 val SNIPPET_SECONDS = listOf(1, 3, 8, 15)
 
@@ -344,5 +347,6 @@ enum class Screen { SETUP, TURN, REVEAL, END, STATS }
 // SNIPPET ("Intro" in der App): die Hoerprobe laeuft erst 1 s, dann immer laenger, fuer immer weniger Punkte.
 // PIXEL ("Cover" in der App): das Album-Cover erst grob verpixelt, dann immer schaerfer, Musik erst beim Aufloesen.
 // MIXED ("Gemischt" in der App): jeder Spieler spielt CLASSIC, CHOICE, SNIPPET oder PIXEL, reihum.
-enum class Mode { CLASSIC, HITSTER, BUZZER, CHOICE, DUEL, SNIPPET, PIXEL, MIXED }
+// HIGHER ("Höher/Tiefer" in der App): der Spieler am Zug tippt, ob der Song aelter oder neuer ist als der vorherige.
+enum class Mode { CLASSIC, HITSTER, BUZZER, CHOICE, DUEL, SNIPPET, PIXEL, MIXED, HIGHER }
 

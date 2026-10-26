@@ -92,6 +92,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     val duel get() = mode == Mode.DUEL
     val snippet get() = playMode == Mode.SNIPPET
     val pixel get() = playMode == Mode.PIXEL
+    val higher get() = mode == Mode.HIGHER
     // Gemischt: Multiple Choice bringt 3 statt 2, damit es mit den anderen (bis 4) mithaelt. Bei 4 Antworten trifft
     // auch Raten oft, darum nicht ganz 4.
     val choicePoints get() = if (mode == Mode.MIXED) 3 else 2
@@ -105,6 +106,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         private set
     // Jahres-Duell: Spieler -> eingetipptes Jahr
     val guesses = mutableStateMapOf<Int, String>()
+    // Hoeher/Tiefer: Tipp des Spielers am Zug, true = neuer als der vorherige Song, null = nichts getippt
+    var newer by mutableStateOf<Boolean?>(null)
+        private set
+    // Hoeher/Tiefer: Vergleichssong fuer den ersten Song, solange noch keiner gewertet ist
+    private var firstCard by mutableStateOf<Card?>(null)
     // Hat beim Buzzer-Modus schon jemand gedrueckt? Dann steht er in turn.
     var buzzed by mutableStateOf(false)
         private set
@@ -313,6 +319,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 )
                 undo = null
                 lastGain = emptyList()
+                firstCard = null
                 saveGame()
                 screen = Screen.TURN
                 loadSong(announce = true)
@@ -614,6 +621,23 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         reveal()
     }
 
+    // Hoeher/Tiefer: der zuletzt gewertete Song, vor dem ersten die Startkarte. Jahr 0 = beim Werten unbekannt, zaehlt nicht.
+    val previous get() = history.lastOrNull { it.year > 0 } ?: firstCard
+
+    // Hoeher/Tiefer: Antippen loest gleich auf.
+    fun pickNewer(n: Boolean) {
+        newer = n
+        reveal()
+    }
+
+    // null, solange das Jahr noch gesucht wird. Nichts getippt (Countdown abgelaufen) = falsch.
+    val higherResult: Boolean?
+        get() {
+            val y = year ?: return null
+            val p = previous ?: return null
+            return newer?.let { higherRight(p.year, y, it) } ?: false
+        }
+
     // Jahres-Duell: nur vierstellige Jahre zaehlen, halb Getipptes nicht.
     private val duelGuesses get() = guesses.mapNotNull { (p, text) -> text.takeIf { it.length == 4 }?.toIntOrNull()?.let { p to it } }.toMap()
 
@@ -666,6 +690,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val oldRight = rightOption
         val oldPicked = picked
         val oldGuesses = guesses.toMap()
+        val oldNewer = newer
         return {
             job?.cancel()
             timer?.cancel()
@@ -692,6 +717,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             picked = oldPicked
             guesses.clear()
             guesses += oldGuesses
+            newer = oldNewer
             undo = null
             errorText = null
             saveGame()
@@ -856,9 +882,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         rightOption = -1
         picked = null
         guesses.clear()
+        newer = null
         if (announce) {
             say(listOfNotNull("${name(turn)} ist dran.".takeIf { !buzzer && !duel }, "Alle schätzen!".takeIf { duel }, "Bonusrunde!".takeIf { bonus }, "Stechen!".takeIf { tiebreak }).joinToString(" "))
         }
+        // Hoeher/Tiefer: Der erste Song braucht einen zum Vergleichen, wie die Startkarte im Hitster.
+        if (higher && previous == null) firstCard = startCard()
         // Hoerprobe immer frisch holen: Deezer-Preview-Links laufen nach ein paar Minuten ab.
         val t = nextTrack()
         if (t.optString("preview").isEmpty()) throw IOException("Kein Hörbeispiel - nimm einen anderen Song")

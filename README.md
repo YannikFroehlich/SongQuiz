@@ -29,6 +29,9 @@ herum. Für Teams einfach Teamnamen statt Spielernamen eintragen.
 - **Gemischt:** Jeder wählt unter seinem Namen seinen Modus: Klassisch, Multiple Choice, Intro oder Cover,
   etwa Kinder Multiple Choice und Musikprofis Intro. Reihum spielt jeder nach seinen Regeln. Multiple Choice
   bringt hier 3 Punkte statt 2, damit es mit den anderen Modi (bis 4) mithält.
+- **Höher/Tiefer:** Der Spieler am Zug sieht den vorherigen Song mit Jahr und tippt, ob der neue älter oder
+  neuer ist. Richtig = 1 Punkt, gleiches Jahr zählt immer. Der erste Song wird mit einer offenen Startkarte
+  verglichen. Durch den Serien-Bonus lohnen sich lange Serien.
 
 Das „ⓘ“ an jedem Modus erklärt die Regeln auch in der App. Am Ende startet „Nochmal spielen“ sofort ein
 neues Spiel mit denselben Spielern und Einstellungen.
