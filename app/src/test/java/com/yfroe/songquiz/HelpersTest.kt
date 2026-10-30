@@ -18,6 +18,14 @@ class HelpersTest {
     }
 
     @Test
+    fun errorMessage() {
+        assertEquals("Kein Internet – bitte Verbindung prüfen", errorMessage(java.net.UnknownHostException("api.deezer.com")))
+        assertFalse("deezer.com/track" in errorMessage(java.io.FileNotFoundException("https://api.deezer.com/track/1")))
+        assertEquals(errorMessage(java.io.FileNotFoundException("x")), errorMessage(HttpError(503)))
+        assertEquals("Fehler: Nichts gefunden", errorMessage(java.io.IOException("Nichts gefunden")))
+    }
+
+    @Test
     fun songKey() {
         assertEquals(songKey("ABBA", "Dancing Queen"), songKey("abba ", "Dancing Queen - Remastered 2014"))
         assertFalse(songKey("ABBA", "Dancing Queen") == songKey("ABBA", "Mamma Mia"))

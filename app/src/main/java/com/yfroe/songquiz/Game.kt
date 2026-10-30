@@ -2,6 +2,11 @@ package com.yfroe.songquiz
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import kotlin.math.abs
 
 // Spielregeln, Daten und Hilfsfunktionen ohne Android - alles hier ist mit Unit-Tests pruefbar.
@@ -34,6 +39,17 @@ fun songKey(artist: String, title: String) = artist.trim().lowercase() + "|" + c
 
 // Tipp: nur die Anfangsbuchstaben bleiben, "Billie Jean" -> "B_____ J___". (?U) damit Umlaute als Buchstaben zaehlen.
 fun hintFor(text: String) = text.replace(Regex("""(?U)\B\w"""), "_")
+
+// HTTP-Fehler mit Statuscode. Android selbst wirft bei jedem (404, 429, 503) nur FileNotFoundException mit der URL.
+class HttpError(val code: Int) : IOException("HTTP $code")
+
+// Text fuers Fehler-Banner: Netzwerkfehler verstaendlich statt Java-Meldung, eigene ("Nichts gefunden") bleiben.
+fun errorMessage(e: Exception) = when (e) {
+    is SocketTimeoutException -> "Keine Antwort vom Server – bitte nochmal versuchen"
+    is UnknownHostException, is ConnectException -> "Kein Internet – bitte Verbindung prüfen"
+    is HttpError, is FileNotFoundException -> "Deezer hat nicht geantwortet – nochmal versuchen oder anderer Song"
+    else -> "Fehler: ${e.message}"
+}
 
 fun parseYear(text: String) = Regex("""\b(19|20)\d{2}\b""").find(text)?.value?.toInt()
 

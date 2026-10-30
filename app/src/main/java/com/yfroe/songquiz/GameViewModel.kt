@@ -36,9 +36,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
-import java.io.FileNotFoundException
 import java.io.IOException
-import java.net.SocketTimeoutException
+import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
@@ -774,7 +773,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                errorText = "Fehler: ${e.message}"
+                errorText = errorMessage(e)
             }
         }
     }
@@ -858,7 +857,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                errorText = if (e is SocketTimeoutException) "Keine Antwort vom Server – bitte nochmal versuchen" else "Fehler: ${e.message}"
+                errorText = errorMessage(e)
             }
         }
     }
@@ -1033,8 +1032,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     .minOrNull()
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: FileNotFoundException) {
-                return null // 404: MusicBrainz kennt die ISRC nicht
+            } catch (e: HttpError) {
+                if (e.code == 404) return null // MusicBrainz kennt die ISRC nicht
+                delay(1500) // 503: MusicBrainz erlaubt 1 Anfrage pro Sekunde
             } catch (e: Exception) {
                 // MusicBrainz erlaubt 1 Anfrage pro Sekunde und antwortet unter Last mit 503.
                 delay(1500)
@@ -1113,6 +1113,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun getJson(url: String) = withContext(Dispatchers.IO) {
         // MusicBrainz sperrt Anfragen ohne aussagekraeftigen User-Agent.
         val connection = connect(url).apply { setRequestProperty("User-Agent", "SongQuiz/${BuildConfig.VERSION_NAME} (private Android app)") }
+        // Selbst pruefen: Android wirft sonst bei 404 wie bei 503 dieselbe FileNotFoundException.
+        (connection as HttpURLConnection).responseCode.let { if (it >= 400) throw HttpError(it) }
         JSONObject(connection.getInputStream().bufferedReader().use { it.readText() }).also { json ->
             // Deezer meldet Fehler (z.B. Quota) mit HTTP 200 und einem "error"-Objekt.
             json.optJSONObject("error")?.let { throw IOException(it.optString("message")) }
