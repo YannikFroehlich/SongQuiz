@@ -268,7 +268,7 @@ internal fun Turn(vm: GameViewModel) {
         vm.scores.indices.forEach { i ->
             OutlinedTextField(
                 value = vm.guesses[i].orEmpty(),
-                onValueChange = { vm.guesses[i] = it.filter(Char::isDigit).take(4) },
+                onValueChange = { vm.guesses += i to it.filter(Char::isDigit).take(4) },
                 modifier = Modifier.fillMaxWidth().enter(3),
                 label = { Text("Jahr von ${vm.name(i)}") },
                 leadingIcon = { Avatar(initial(vm, i), playerColor(i), 32.dp) },
@@ -369,7 +369,7 @@ internal fun Turn(vm: GameViewModel) {
                         ToggleChip(vm.name(i), challenger == i || i in vm.challenges, playerColor(i)) {
                             when {
                                 challenger == i -> challenger = null
-                                i in vm.challenges -> vm.challenges.remove(i)
+                                i in vm.challenges -> vm.challenges -= i
                                 else -> challenger = i
                             }
                         }

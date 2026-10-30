@@ -10,7 +10,6 @@ import android.speech.tts.TextToSpeech
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
@@ -42,6 +41,39 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
 import kotlin.random.Random
+
+// Alles zum aktuellen Song. Neuer Song = Round(), Rueckgaengig merkt sich einfach die alte.
+data class Round(
+    val song: Song? = null,
+    val cover: ImageBitmap? = null,
+    val year: Int? = null,
+    // true = Jahr von MusicBrainz/Gemini/Korrektur (oder aus dem Cache), false = nur Deezer-Datum, das oft ein Remaster/Best-of ist.
+    val yearChecked: Boolean = false,
+    // Hat beim Buzzer-Modus schon jemand gedrueckt? Dann steht er in turn.
+    val buzzed: Boolean = false,
+    // Buzzer: wer bei diesem Song schon gedrueckt und es doch nicht gewusst hat
+    val out: List<Int> = emptyList(),
+    // Klassisch: Tipp mit den Anfangsbuchstaben genommen, kostet 1 Punkt
+    val hint: Boolean = false,
+    // Intro und Cover: aktuelle Stufe (Index in stages)
+    val step: Int = 0,
+    // Klassisch: vor dem Aufloesen eingetipptes Jahr; dann wertet die App "Jahr ±1" und "exakt" selbst
+    val guess: String = "",
+    // Hitster: gewaehlter Platz in der Zeitleiste des Spielers am Zug
+    val slot: Int? = null,
+    // Hitster: Karte fuer 3 Tokens gekauft, sie liegt automatisch richtig
+    val bought: Boolean = false,
+    // Hitster: Klauversuche vor dem Aufloesen, Spieler -> Platz in der Zeitleiste des Spielers am Zug
+    val challenges: Map<Int, Int> = emptyMap(),
+    // Multiple Choice: 4 Antworten (Titel, Kuenstler), rightOption ist die richtige, picked die getippte.
+    val options: List<Pair<String, String>> = emptyList(),
+    val rightOption: Int = -1,
+    val picked: Int? = null,
+    // Jahres-Duell: Spieler -> eingetipptes Jahr
+    val guesses: Map<Int, String> = emptyMap(),
+    // Hoeher/Tiefer: Tipp des Spielers am Zug, true = neuer als der vorherige Song, null = nichts getippt
+    val newer: Boolean? = null,
+)
 
 class GameViewModel(app: Application) : AndroidViewModel(app) {
     var screen by mutableStateOf(Screen.SETUP)
@@ -97,40 +129,41 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     val choicePoints get() = if (mode == Mode.MIXED) 3 else 2
     // Intro und Cover: in Stufen raten, jede zeigt mehr und bringt weniger Punkte.
     val stepped get() = snippet || pixel
-    // Multiple Choice: 4 Antworten (Titel, Kuenstler), rightOption ist die richtige, picked die getippte.
-    val options = mutableStateListOf<Pair<String, String>>()
-    var rightOption by mutableStateOf(-1)
+    // Alles zum aktuellen Song (siehe Round). Die Felder darunter sind nur Abkuerzungen dafuer.
+    var round by mutableStateOf(Round())
         private set
-    var picked by mutableStateOf<Int?>(null)
-        private set
-    // Jahres-Duell: Spieler -> eingetipptes Jahr
-    val guesses = mutableStateMapOf<Int, String>()
-    // Hoeher/Tiefer: Tipp des Spielers am Zug, true = neuer als der vorherige Song, null = nichts getippt
-    var newer by mutableStateOf<Boolean?>(null)
-        private set
+    val song get() = round.song
+    val cover get() = round.cover
+    val year get() = round.year
+    val yearChecked get() = round.yearChecked
+    val options get() = round.options
+    val rightOption get() = round.rightOption
+    val picked get() = round.picked
+    var guesses: Map<Int, String>
+        get() = round.guesses
+        set(v) { round = round.copy(guesses = v) }
+    val newer get() = round.newer
     // Hoeher/Tiefer: Vergleichssong fuer den ersten Song, solange noch keiner gewertet ist
     private var firstCard by mutableStateOf<Card?>(null)
-    // Hat beim Buzzer-Modus schon jemand gedrueckt? Dann steht er in turn.
-    var buzzed by mutableStateOf(false)
-        private set
-    // Buzzer: wer bei diesem Song schon gedrueckt und es doch nicht gewusst hat
-    val out = mutableStateListOf<Int>()
-    // Klassisch: Tipp mit den Anfangsbuchstaben genommen, kostet 1 Punkt
-    var hint by mutableStateOf(false)
-    // Intro und Cover: aktuelle Stufe (Index in stages)
-    var step by mutableStateOf(0)
-        private set
+    val buzzed get() = round.buzzed
+    val out get() = round.out
+    var hint: Boolean
+        get() = round.hint
+        set(v) { round = round.copy(hint = v) }
+    val step get() = round.step
     val stages get() = if (pixel) COVER_PIXELS else SNIPPET_SECONDS
     // Erkannt auf der ersten Stufe = so viele Punkte, wie es Stufen gibt, jede weitere 1 weniger.
     fun stepPoints(step: Int) = stages.size - step
-    // Klassisch: vor dem Aufloesen eingetipptes Jahr; dann wertet die App "Jahr ±1" und "exakt" selbst
-    var guess by mutableStateOf("")
-    // Hitster: Karte fuer 3 Tokens gekauft, sie liegt automatisch richtig
-    var bought by mutableStateOf(false)
-        private set
-    // Hitster: Klauversuche vor dem Aufloesen, Spieler -> Platz in der Zeitleiste des Spielers am Zug
-    val challenges = mutableStateMapOf<Int, Int>()
-    var slot by mutableStateOf<Int?>(null)
+    var guess: String
+        get() = round.guess
+        set(v) { round = round.copy(guess = v) }
+    val bought get() = round.bought
+    var challenges: Map<Int, Int>
+        get() = round.challenges
+        set(v) { round = round.copy(challenges = v) }
+    var slot: Int?
+        get() = round.slot
+        set(v) { round = round.copy(slot = v) }
     var game by mutableStateOf(Game(emptyList()))
         private set
     val scores get() = game.scores
@@ -150,15 +183,6 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         private set
     // Nimmt das letzte Werten zurueck (falsch abgehakt). Gilt nur bis zum naechsten Aufloesen.
     var undo by mutableStateOf<(() -> Unit)?>(null)
-        private set
-    var song by mutableStateOf<Song?>(null)
-        private set
-    var cover by mutableStateOf<ImageBitmap?>(null)
-        private set
-    var year by mutableStateOf<Int?>(null)
-        private set
-    // true = Jahr von MusicBrainz/Gemini/Korrektur (oder aus dem Cache), false = nur Deezer-Datum, das oft ein Remaster/Best-of ist.
-    var yearChecked by mutableStateOf(false)
         private set
     var busy by mutableStateOf(false)
         private set
@@ -290,8 +314,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         busy = true
         launchJob {
             try {
-                // ponytail: grosse Playlists ueberwiegen im Mix; pro Playlist gleich viele ziehen, falls das stoert.
-                deck = chosen.flatMap { playlists[it].second }.distinct().flatMap { id ->
+                deck = chosen.flatMap { playlists[it].second }.distinct().map { id ->
                     // ponytail: nur die ersten 2000 Songs einer Playlist, reicht fuer jede Party.
                     val data = getJson(tracksUrl(id)).getJSONArray("data")
                     (0 until data.length()).map { data.getJSONObject(it) }
@@ -299,10 +322,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                         // Pro Playlist, damit beim Mischen die 60er nicht gegen die heute beliebteren 2010er verlieren.
                         .let { tracks -> if (hitsOnly) tracks.sortedByDescending { it.optInt("rank") }.take((tracks.size + 1) / 2) else tracks }
                 }
+                    // Jede Playlist gleich oft, sonst kommen die 60er (60 Songs) seltener dran als die 80er (100).
+                    .let(::evenMix)
                     // Derselbe Song unter mehreren Deezer-IDs (Single, Album, Compilation) kommt nur einmal dran.
                     .distinctBy { songKey(it.getJSONObject("artist").getString("name"), it.optString("title_short").ifEmpty { it.getString("title") }) }
                     .map { it.getLong("id") }
-                    .shuffled().let { freshFirst(it, played.toList()) }.toMutableList()
+                    .let { freshFirst(it, played.toList()) }.toMutableList()
                 check(deck.isNotEmpty()) { "Keine abspielbaren Songs gefunden" }
                 pos = 0
                 // Hitster: wie im Original startet jeder mit einer offenen Karte, und sie zaehlt mit.
@@ -455,8 +480,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun correctYear(y: Int) {
         val s = song ?: return
-        year = y
-        yearChecked = true
+        round = round.copy(year = y, yearChecked = true)
         years.edit().putInt(s.id.toString(), y).apply()
     }
 
@@ -468,7 +492,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     // Intro und Cover: naechste Stufe, der Countdown beginnt neu. Intro: Die Hoerprobe laeuft nochmal von vorn und laenger.
     fun nextStep() {
         if (step == stages.lastIndex) return
-        step++
+        round = round.copy(step = step + 1)
         if (snippet) replay()
         startTimer()
     }
@@ -539,7 +563,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun buzz(i: Int) {
         if (buzzed || i in out) return
         game = game.copy(turn = i)
-        buzzed = true
+        round = round.copy(buzzed = true)
         timer?.cancel()
         pausedByBuzz = ready && player?.isPlaying == true
         if (pausedByBuzz) player?.pause()
@@ -549,8 +573,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     // Wer gedrueckt hat, weiss es doch nicht: fuer diesen Song raus, die anderen duerfen wieder.
     fun pass() {
-        out += turn
-        buzzed = false
+        round = round.copy(out = out + turn, buzzed = false)
         if (out.size == scores.size) return reveal()
         if (pausedByBuzz) player?.run { start(); playing = true }
         pausedByBuzz = false
@@ -569,7 +592,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     // Klauen geht nur auf einen anderen Platz als den des Spielers am Zug.
     fun challenge(player: Int, at: Int) {
-        if (at != slot) challenges[player] = at
+        if (at != slot) challenges += player to at
     }
 
     // Klaut die Karte: nur wenn der Spieler am Zug falsch liegt, dann der erste Klauer mit passendem Platz.
@@ -589,8 +612,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     // Hitster wie im Original: 3 Tokens, und die Karte kommt ohne Raten an den richtigen Platz.
     fun buyCard() {
         val y = year ?: return
-        slot = rightSlot(timelines[turn].map(Card::year), y)
-        bought = true
+        round = round.copy(slot = rightSlot(timelines[turn].map(Card::year), y), bought = true)
         reveal()
     }
 
@@ -617,7 +639,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     // Multiple Choice: Antwort tippen loest gleich auf.
     fun choose(i: Int) {
-        picked = i
+        round = round.copy(picked = i)
         reveal()
     }
 
@@ -626,7 +648,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     // Hoeher/Tiefer: Antippen loest gleich auf.
     fun pickNewer(n: Boolean) {
-        newer = n
+        round = round.copy(newer = n)
         reveal()
     }
 
@@ -674,56 +696,24 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     // Stand vor dem Werten. Zurueck geht es auf "Aufloesen" beim selben Song, der naechste wird verworfen.
     private fun snapshot(): () -> Unit {
         val oldGame = game
-        val oldBuzzed = buzzed
-        val oldHint = hint
-        val oldStep = step
-        val oldGuess = guess
-        val oldBought = bought
-        val oldChallenges = challenges.toMap()
+        val oldRound = round
         val oldStats = stats
-        val oldSong = song
-        val oldCover = cover
-        val oldYear = year
-        val oldChecked = yearChecked
-        val oldSlot = slot
-        val oldOptions = options.toList()
-        val oldRight = rightOption
-        val oldPicked = picked
-        val oldGuesses = guesses.toMap()
-        val oldNewer = newer
         return {
             job?.cancel()
             timer?.cancel()
             stopMusic()
             game = oldGame
+            round = oldRound
             lastGain = emptyList()
             intro = 0 // falls der naechste Song gerade im 3-2-1 war
-            buzzed = oldBuzzed
-            hint = oldHint
-            step = oldStep
-            guess = oldGuess
-            bought = oldBought
-            challenges.clear()
-            challenges += oldChallenges
             saveStats(oldStats) // auch die Siege, falls das Werten das Spiel beendet hatte
-            song = oldSong
-            cover = oldCover
-            year = oldYear
-            yearChecked = oldChecked
-            slot = oldSlot
-            options.clear()
-            options += oldOptions
-            rightOption = oldRight
-            picked = oldPicked
-            guesses.clear()
-            guesses += oldGuesses
-            newer = oldNewer
             undo = null
             errorText = null
             saveGame()
             screen = Screen.REVEAL
             // Jahr war beim Werten noch nicht da: Suche neu starten (meist kommt es dann aus dem Cache).
-            if (oldYear == null && oldSong != null) launchJob { lookupYear(oldSong) }
+            val s = oldRound.song
+            if (oldRound.year == null && s != null) launchJob { lookupYear(s) }
         }
     }
 
@@ -786,15 +776,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (i < playerModes.size) playerModes.removeAt(i)
         game = game.without(i)
         fun shift(p: Int) = if (p > i) p - 1 else p
-        val oldChallenges = challenges.toMap()
-        challenges.clear()
-        oldChallenges.forEach { (p, at) -> if (p != i) challenges[shift(p)] = at }
-        val oldOut = out.filter { it != i }.map(::shift)
-        out.clear()
-        out += oldOut
-        val oldGuesses = guesses.toMap()
-        guesses.clear()
-        oldGuesses.forEach { (p, g) -> if (p != i) guesses[shift(p)] = g }
+        round = round.copy(
+            challenges = challenges.filterKeys { it != i }.mapKeys { shift(it.key) },
+            out = out.filter { it != i }.map(::shift),
+            guesses = guesses.filterKeys { it != i }.mapKeys { shift(it.key) },
+        )
         playersChanged()
         if (answeringNow) launchJob { loadSong(announce = true) }
     }
@@ -825,21 +811,26 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (sounds) sfx.play(s)
     }
 
-    // Sprachausgabe startet erst beim ersten Satz; der wartet, bis sie bereit ist.
+    // Sprachausgabe startet erst beim ersten Satz. Bis sie bereit ist, wartet der neueste Satz in pendingSay.
     private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var pendingSay = ""
 
     fun say(text: String) {
         if (!speech || text.isBlank()) return
-        tts?.let {
-            it.speak(text, TextToSpeech.QUEUE_FLUSH, null, null)
-            return
-        }
-        tts = TextToSpeech(getApplication()) { status ->
+        pendingSay = text
+        if (ttsReady) return speakPending()
+        if (tts == null) tts = TextToSpeech(getApplication()) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 tts?.setLanguage(Locale.GERMAN)
-                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, null)
+                ttsReady = true
+                speakPending()
             }
         }
+    }
+
+    private fun speakPending() {
+        tts?.speak(pendingSay, TextToSpeech.QUEUE_FLUSH, null, null)
     }
 
     override fun onCleared() {
@@ -867,22 +858,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         timer?.cancel()
         stopMusic()
         intro = 0
-        song = null
-        cover = null
-        year = null
-        slot = null
-        buzzed = false
-        out.clear()
-        hint = false
-        step = 0
-        guess = ""
-        bought = false
-        challenges.clear()
-        options.clear()
-        rightOption = -1
-        picked = null
-        guesses.clear()
-        newer = null
+        round = Round()
         if (announce) {
             say(listOfNotNull("${name(turn)} ist dran.".takeIf { !buzzer && !duel }, "Alle schätzen!".takeIf { duel }, "Bonusrunde!".takeIf { bonus }, "Stechen!".takeIf { tiebreak }).joinToString(" "))
         }
@@ -904,11 +880,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 deck.filter { it != s.id }.shuffled().take(3).map { id -> async { songOf(getJson("https://api.deezer.com/track/$id")) } }.awaitAll()
             }
             val all = (others + s).shuffled()
-            options += all.map { it.title to it.artist }
-            rightOption = all.indexOf(s)
+            round = round.copy(options = all.map { it.title to it.artist }, rightOption = all.indexOf(s))
         }
-        song = s
-        cover = image
+        round = round.copy(song = s, cover = image)
         if (!pixel) play(s.preview, wav, chipmunk = effect == Effect.CHIPMUNK) // laedt schon waehrend des 3-2-1
         // 3-2-1 vor jedem Song, fuer die Spannung. Musik und Rate-Countdown starten erst danach.
         for (n in 3 downTo 1) {
@@ -921,7 +895,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         startTimer()
         // Jahr und Cover laden waehrend der Song laeuft, damit beim Aufloesen alles da ist.
         lookupYear(s)
-        if (cover == null) cover = loadCover()
+        if (cover == null) loadCover()?.let { round = round.copy(cover = it) }
         prefetchNext()
     }
 
@@ -979,8 +953,17 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         isrc = t.optString("isrc"),
     )
 
-    // Jahr wie bei einem normalen Zug: gesichert, sonst laut Deezer. Ganz ohne Jahr kommt der naechste Song.
+    // Schnell zuerst: ein Song vom Deck-Ende, dessen Jahr schon im Cache steht. Dort liegen die zuletzt gespielten
+    // (freshFirst), also kein MusicBrainz und die frischen Songs bleiben zum Raten. Er rueckt vor und gilt als gezogen.
+    // Sonst wie bei einem normalen Zug: gesichert, sonst laut Deezer. Ganz ohne Jahr kommt der naechste Song.
     private suspend fun startCard(): Card {
+        val i = deck.indexOfLast { years.getInt(it.toString(), 0) > 0 }
+        if (i >= pos) {
+            val y = years.getInt(deck[i].toString(), 0)
+            deck.add(pos, deck.removeAt(i))
+            val s = songOf(nextTrack())
+            return Card(y, s.title, s.artist, s.id)
+        }
         repeat(5) {
             val s = songOf(nextTrack())
             (checkedYear(s) ?: s.deezerYear)?.let { return Card(it, s.title, s.artist, s.id) }
@@ -996,8 +979,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val found = checkedYear(s)
         // Wurde waehrend der Suche schon korrigiert, gewinnt die Korrektur.
         if (year != null) return
-        year = found ?: s.deezerYear
-        yearChecked = found != null
+        round = round.copy(year = found ?: s.deezerYear, yearChecked = found != null)
     }
 
     // Aus dem Cache, sonst MusicBrainz, sonst Gemini. null = nur das Deezer-Jahr ist bekannt.

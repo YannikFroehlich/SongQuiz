@@ -8,6 +8,7 @@ import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import kotlin.math.abs
+import kotlin.random.Random
 
 // Spielregeln, Daten und Hilfsfunktionen ohne Android - alles hier ist mit Unit-Tests pruefbar.
 
@@ -60,6 +61,19 @@ fun playlistIdIn(text: String) =
 // Hitster: Platz 0 = vor der ersten Karte, Platz years.size = nach der letzten. Gleiches Jahr passt auf beide Seiten.
 fun fitsSlot(years: List<Int>, slot: Int, year: Int) =
     (slot == 0 || years[slot - 1] <= year) && (slot == years.size || year <= years[slot])
+
+// Mischt mehrere Listen so, dass jede gleich oft drankommt, egal wie lang: Jeder Song wird aus einer zufaelligen
+// noch nicht leeren Liste gezogen. Erst wenn die kurzen leer sind, kommt nur noch der Rest der langen.
+fun <T> evenMix(lists: List<List<T>>, random: Random = Random): List<T> {
+    val rest = lists.filter { it.isNotEmpty() }.map { it.shuffled(random).toMutableList() }.toMutableList()
+    val out = mutableListOf<T>()
+    while (rest.isNotEmpty()) {
+        val i = random.nextInt(rest.size)
+        out += rest[i].removeAt(rest[i].lastIndex)
+        if (rest[i].isEmpty()) rest.removeAt(i)
+    }
+    return out
+}
 
 // Ungespielte Songs zuerst (Reihenfolge bleibt wie gemischt), danach gespielte - am laengsten her zuerst.
 // played ist aelteste zuerst sortiert.

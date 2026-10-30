@@ -26,6 +26,17 @@ class HelpersTest {
     }
 
     @Test
+    fun evenMix() {
+        val small = List(10) { "s$it" }
+        val big = List(100) { "b$it" }
+        val mixed = evenMix(listOf(small, big, emptyList()), kotlin.random.Random(1))
+        assertEquals((small + big).toSet(), mixed.toSet())
+        assertEquals(110, mixed.size)
+        // Am Anfang etwa halb und halb, nicht 1 zu 10 wie die Laengen.
+        assertTrue(mixed.take(16).count { it in small } in 4..12)
+    }
+
+    @Test
     fun songKey() {
         assertEquals(songKey("ABBA", "Dancing Queen"), songKey("abba ", "Dancing Queen - Remastered 2014"))
         assertFalse(songKey("ABBA", "Dancing Queen") == songKey("ABBA", "Mamma Mia"))
