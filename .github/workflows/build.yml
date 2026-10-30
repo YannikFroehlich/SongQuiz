@@ -9,6 +9,11 @@ on:
 permissions:
   contents: write
 
+# Two quick pushes would race on deleting and recreating the "latest" release; only the newest build counts.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
