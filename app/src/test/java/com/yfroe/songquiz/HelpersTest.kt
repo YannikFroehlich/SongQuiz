@@ -25,6 +25,18 @@ class HelpersTest {
         assertEquals("Fehler: Nichts gefunden", errorMessage(java.io.IOException("Nichts gefunden")))
     }
 
+    // Nur ein verschwundener Song darf uebersprungen werden, sonst frisst Quota oder Sperre das ganze Deck.
+    @Test
+    fun deezerError() {
+        assertNull(deezerError(org.json.JSONObject("""{"id":1}""")))
+        assertTrue(deezerError(org.json.JSONObject("""{"error":{"message":"no data","code":800}}""")) is GoneFromDeezer)
+        val quota = deezerError(org.json.JSONObject("""{"error":{"message":"Quota limit exceeded","code":4}}"""))
+        assertFalse(quota is GoneFromDeezer)
+        assertEquals("Quota limit exceeded", quota?.message)
+        // MusicBrainz schickt "error" als Text.
+        assertNull(deezerError(org.json.JSONObject("""{"error":"Not Found"}""")))
+    }
+
     @Test
     fun evenMix() {
         val small = List(10) { "s$it" }

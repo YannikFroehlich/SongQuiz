@@ -20,6 +20,8 @@ jobs:
     env:
       # Optional: base64 of the local ~/.android/debug.keystore, so the APK installs over local builds (see README).
       DEBUG_KEYSTORE: ${{ secrets.DEBUG_KEYSTORE }}
+      # Optional: base64 of app/google-services.json. Without it the APK has no Gemini year lookup (see README).
+      GOOGLE_SERVICES: ${{ secrets.GOOGLE_SERVICES }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -33,11 +35,14 @@ jobs:
       - name: Restore debug keystore
         if: env.DEBUG_KEYSTORE != ''
         run: mkdir -p ~/.android && echo "$DEBUG_KEYSTORE" | base64 -d > ~/.android/debug.keystore
-      - run: ./gradlew assembleDebug testDebugUnitTest
+      - name: Restore google-services.json
+        if: env.GOOGLE_SERVICES != ''
+        run: echo "$GOOGLE_SERVICES" | base64 -d > app/google-services.json
+      - run: ./gradlew assembleRelease testDebugUnitTest
       - uses: actions/upload-artifact@v7
         with:
-          name: SongQuiz-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: SongQuiz
+          path: app/build/outputs/apk/release/app-release.apk
       # Fixed download link that installs straight from the phone (artifacts are zipped and expire):
       # https://github.com/<owner>/<repo>/releases/latest/download/SongQuiz.apk
       - name: Replace release "latest"
@@ -45,7 +50,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk SongQuiz.apk
+          cp app/build/outputs/apk/release/app-release.apk SongQuiz.apk
           gh release delete latest --cleanup-tag --yes || true
           gh release create latest SongQuiz.apk --target "$GITHUB_SHA" --latest \
             --title "Neueste Version" --notes "Wird bei jedem Push auf main neu gebaut: $GITHUB_SHA"

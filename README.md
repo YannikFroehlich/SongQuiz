@@ -41,6 +41,8 @@ Die Hörproben von Deezer sind meist der Refrain, in dem der Titel gesungen wird
 Wand** (stark gedämpft, Text kaum zu verstehen) und **Mickey Maus** (schneller und höher). Beim Auflösen
 läuft der Song im Original.
 
+Andere Musik-Apps pausieren, solange ein Song läuft. Ein Anruf hält Musik und Countdown an.
+
 Außerdem: 3-2-1 vor jedem Song, Countdown, kurze Hörprobe an zufälliger Stelle (10 s oder 5 s, weich ein-
 und ausgeblendet), "Nur Hits" (die bekanntere Hälfte jeder Playlist nach Deezer-Beliebtheit), Bonusrunde
 (jeder 5. Song zählt doppelt, nicht im Hitster), Serien-Bonus (wer 3 Songs in Folge punktet, bekommt 1 Punkt
@@ -62,10 +64,12 @@ Alles kostenlos: Deezer-API ohne Key, MusicBrainz ohne Key, Gemini über den Gra
 In Android Studio den Ordner öffnen und auf dem Handy ausführen, oder:
 
 ```
-gradlew assembleDebug
+gradlew assembleRelease
 ```
 
-Die APK liegt danach unter `app/build/outputs/apk/debug/app-debug.apk`.
+Die APK liegt danach unter `app/build/outputs/apk/release/app-release.apk`. Der Release-Build ist kleiner als der
+Debug-Build (2,6 statt 16 MB), Compose läuft darin schneller. Er ist auch mit dem Debug-Schlüssel signiert, beide
+lassen sich übereinander installieren.
 
 Ohne Android Studio: GitHub baut bei jedem Push auf `main` eine APK und legt sie als Release "latest" ab.
 Auf dem Handy im Browser öffnen und installieren:
@@ -96,6 +100,11 @@ einen Hinweis an. Jedes Jahr lässt sich beim Auflösen antippen und korrigieren
 4. App einmal starten und eine Runde beginnen. In Logcat nach
    `Enter this debug secret into the allow list` suchen und den Token kopieren.
 5. Konsole → **App Check** → Apps → bei der App "Debug-Tokens verwalten" → Token eintragen.
+6. Damit auch die APK von GitHub Gemini nutzt, die Datei einmal als Secret hinterlegen (PowerShell):
+
+   ```
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("app\google-services.json")) | gh secret set GOOGLE_SERVICES
+   ```
 
 Das Jahr kommt zuerst aus MusicBrainz: über die ISRC der Aufnahme (erste Veröffentlichung, auch bei
 Remastern und Albumtracks), sonst das früheste Jahr der Single. Nur wenn MusicBrainz nichts findet,

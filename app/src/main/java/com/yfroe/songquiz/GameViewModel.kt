@@ -4,8 +4,12 @@ import android.app.Application
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.PlaybackParams
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.util.Log
 import androidx.compose.runtime.getValue
@@ -195,7 +199,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private var ready = false
     private var background = false
     private var held = false
-    private val stopped get() = background || held
+    private val stopped get() = background || held || focusLost
     private var resumeLater = false
     private var pausedByBuzz = false
     private var clipStart = 0
@@ -209,6 +213,26 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private val settings = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     // Zuletzt gespielte Songs, aelteste zuerst - damit ein neues Spiel erst frische Songs bringt.
     private val played = LinkedHashSet(settings.getString("played", "")!!.split(',').mapNotNull { it.toLongOrNull() })
+    private val musicAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+        .build()
+    private val audio = app.getSystemService(AudioManager::class.java)
+    // Anruf oder andere Musik-App: Musik und Countdown stehen wie im Hintergrund. Nach einer kurzen Stoerung kommt GAIN.
+    private var focusLost = false
+    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+        .setAudioAttributes(musicAttributes)
+        .setAcceptsDelayedFocusGain(true)
+        .setOnAudioFocusChangeListener({ change ->
+            focusLost = change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+            applyPause()
+        }, Handler(Looper.getMainLooper()))
+        .build()
+    // Sprachausgabe startet erst beim ersten Satz. Bis sie bereit ist, wartet der neueste Satz in pendingSay.
+    // Muss vor init stehen: Ein fortgesetztes Spiel ruft dort schon say() auf, ein spaeterer Startwert wuerde tts wieder loeschen.
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var pendingSay = ""
 
     init {
         playlists += PLAYLISTS
@@ -485,8 +509,23 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun replay() {
-        // watchClip zuerst: setzt die Lautstaerke fuers Einblenden, bevor der Ton losgeht.
-        if (ready) player?.run { seekTo(clipStart); watchClip(); start(); playing = true }
+        // Nach "Rueckgaengig" gibt es keinen Player mehr.
+        val s = song
+        if (player == null && s != null) return play(s.preview, null)
+        takeFocus()
+        resumeLater = false
+        // watchClip zuerst: setzt die Lautstaerke fuers Einblenden, bevor der Ton losgeht. Beim Aufloesen von vorn.
+        if (ready && !stopped) player?.run { seekTo(if (screen == Screen.TURN) clipStart else 0); watchClip(); start(); playing = true }
+    }
+
+    // Andere Musik (Spotify) stoppt, sobald das Spiel Ton hat. Nicht aus dem Hintergrund, dort hoert man vielleicht gerade etwas anderes.
+    private fun takeFocus() {
+        if (!background) focusLost = audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
+
+    private fun releaseFocus() {
+        audio.abandonAudioFocusRequest(focus)
+        focusLost = false
     }
 
     // Intro und Cover: naechste Stufe, der Countdown beginnt neu. Intro: Die Hoerprobe laeuft nochmal von vorn und laenger.
@@ -497,12 +536,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         startTimer()
     }
 
-    // Wie lange die Hoerprobe am Stueck laeuft, 0 = ganz. Intro: so lange wie die Stufe; beim Aufloesen und im
-    // Cover-Modus (Musik erst beim Aufloesen) ganz.
+    // Wie lange die Hoerprobe am Stueck laeuft, 0 = ganz. Beim Aufloesen immer ganz, im Intro so lange wie die Stufe.
     private val clipMillis get() = when {
-        !stepped -> clip * 1000
-        snippet && screen == Screen.TURN -> SNIPPET_SECONDS[step] * 1000
-        else -> 0
+        screen != Screen.TURN -> 0
+        snippet -> SNIPPET_SECONDS[step] * 1000
+        else -> clip * 1000
     }
 
     // Haelt die kurze Hoerprobe nach clipMillis an. Zaehlt nur, solange wirklich Musik laeuft,
@@ -533,7 +571,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     fun setBackground(bg: Boolean) {
         background = bg
         // Einstellungen beim Verlassen sichern, nicht erst beim naechsten Spielstart.
-        if (bg) saveSettings()
+        if (bg) {
+            saveSettings()
+            releaseFocus()
+        } else if (player != null) {
+            takeFocus()
+        }
         applyPause()
     }
 
@@ -724,6 +767,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         job?.cancel()
         timer?.cancel()
         stopMusic()
+        releaseFocus()
         clearGame()
         sound(Sfx.Sound.WIN)
         screen = Screen.END
@@ -811,11 +855,6 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (sounds) sfx.play(s)
     }
 
-    // Sprachausgabe startet erst beim ersten Satz. Bis sie bereit ist, wartet der neueste Satz in pendingSay.
-    private var tts: TextToSpeech? = null
-    private var ttsReady = false
-    private var pendingSay = ""
-
     fun say(text: String) {
         if (!speech || text.isBlank()) return
         pendingSay = text
@@ -835,6 +874,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         stopMusic()
+        releaseFocus()
         sfx.release()
         tts?.shutdown()
     }
@@ -866,7 +906,6 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (higher && previous == null) firstCard = startCard()
         // Hoerprobe immer frisch holen: Deezer-Preview-Links laufen nach ein paar Minuten ab.
         val t = nextTrack()
-        if (t.optString("preview").isEmpty()) throw IOException("Kein Hörbeispiel - nimm einen anderen Song")
         val s = songOf(t)
         suspend fun loadCover() = nextCover?.takeIf { it.first == s.id }?.second ?: coverOf(t)
         // Cover-Modus: Ohne Cover gibt es nichts zu raten. Musik erst beim Aufloesen, also auch kein Effekt.
@@ -877,7 +916,15 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             // Falsche Antworten: 3 andere Songs aus derselben Playlist, gleichzeitig geholt. Doppelte gibt es
             // nicht, das Deck ist beim Start nach Kuenstler und Titel bereinigt.
             val others = coroutineScope {
-                deck.filter { it != s.id }.shuffled().take(3).map { id -> async { songOf(getJson("https://api.deezer.com/track/$id")) } }.awaitAll()
+                deck.filter { it != s.id }.shuffled().take(3).map { id ->
+                    async {
+                        try {
+                            songOf(getJson("https://api.deezer.com/track/$id"))
+                        } catch (e: GoneFromDeezer) {
+                            null // Dann eben eine Antwort weniger.
+                        }
+                    }
+                }.awaitAll().filterNotNull()
             }
             val all = (others + s).shuffled()
             round = round.copy(options = all.map { it.title to it.artist }, rightOption = all.indexOf(s))
@@ -936,12 +983,25 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // Song von Deezer zurueckgezogen oder ohne Hoerprobe: gleich der naechste. Netzwerkfehler gehen durch, sonst
+    // wuerde ein Funkloch Songs verbrauchen.
     private suspend fun nextTrack(): JSONObject {
-        if (pos >= deck.size) {
-            deck.shuffle()
-            pos = 0
+        repeat(3) {
+            if (pos >= deck.size) {
+                deck.shuffle()
+                pos = 0
+            }
+            val t = try {
+                getJson("https://api.deezer.com/track/${deck[pos++]}")
+            } catch (e: GoneFromDeezer) {
+                null
+            }
+            if (t != null && t.optString("preview").isNotEmpty()) {
+                markPlayed(t.getLong("id"))
+                return t
+            }
         }
-        return getJson("https://api.deezer.com/track/${deck[pos++]}").also { markPlayed(it.getLong("id")) }
+        throw IOException("Kein Hörbeispiel - nimm einen anderen Song")
     }
 
     private fun songOf(t: JSONObject) = Song(
@@ -954,16 +1014,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     // Schnell zuerst: ein Song vom Deck-Ende, dessen Jahr schon im Cache steht. Dort liegen die zuletzt gespielten
-    // (freshFirst), also kein MusicBrainz und die frischen Songs bleiben zum Raten. Er rueckt vor und gilt als gezogen.
+    // (freshFirst), also kein MusicBrainz und die frischen Songs bleiben zum Raten. Er rueckt vor und wird als naechster gezogen.
     // Sonst wie bei einem normalen Zug: gesichert, sonst laut Deezer. Ganz ohne Jahr kommt der naechste Song.
     private suspend fun startCard(): Card {
         val i = deck.indexOfLast { years.getInt(it.toString(), 0) > 0 }
-        if (i >= pos) {
-            val y = years.getInt(deck[i].toString(), 0)
-            deck.add(pos, deck.removeAt(i))
-            val s = songOf(nextTrack())
-            return Card(y, s.title, s.artist, s.id)
-        }
+        if (i >= pos) deck.add(pos, deck.removeAt(i))
         repeat(5) {
             val s = songOf(nextTrack())
             (checkedYear(s) ?: s.deezerYear)?.let { return Card(it, s.title, s.artist, s.id) }
@@ -1055,19 +1110,15 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     // wav = Hoerprobe mit Effekt aus dem Speicher, sonst wird url gestreamt. chipmunk = schneller und hoeher.
     private fun play(url: String, wav: ByteArray?, chipmunk: Boolean = false) {
         ready = false
+        takeFocus()
         player = MediaPlayer().apply {
-            setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-            )
+            setAudioAttributes(musicAttributes)
             if (wav != null) setDataSource(BytesSource(wav)) else setDataSource(url)
             // Vor prepare setzen: Danach wuerde es die Wiedergabe sofort starten, auch waehrend des 3-2-1.
             if (chipmunk) playbackParams = PlaybackParams().setSpeed(1.25f).setPitch(1.6f)
             setOnPreparedListener {
-                // Kurze Hoerprobe an zufaelliger Stelle, damit es nicht immer das Intro ist. Intro und Cover: ab Anfang.
-                clipStart = if (clip > 0 && !stepped) Random.nextInt((it.duration - clip * 1000).coerceAtLeast(1)) else 0
+                // Kurze Hoerprobe an zufaelliger Stelle, damit es nicht immer das Intro ist. Intro, Cover und Aufloesen: ab Anfang.
+                clipStart = if (clip > 0 && !stepped && screen == Screen.TURN) Random.nextInt((it.duration - clip * 1000).coerceAtLeast(1)) else 0
                 it.seekTo(clipStart)
                 ready = true
                 watchClip()
@@ -1098,8 +1149,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         // Selbst pruefen: Android wirft sonst bei 404 wie bei 503 dieselbe FileNotFoundException.
         (connection as HttpURLConnection).responseCode.let { if (it >= 400) throw HttpError(it) }
         JSONObject(connection.getInputStream().bufferedReader().use { it.readText() }).also { json ->
-            // Deezer meldet Fehler (z.B. Quota) mit HTTP 200 und einem "error"-Objekt.
-            json.optJSONObject("error")?.let { throw IOException(it.optString("message")) }
+            deezerError(json)?.let { throw it }
         }
     }
 

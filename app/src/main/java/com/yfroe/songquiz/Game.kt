@@ -44,6 +44,14 @@ fun hintFor(text: String) = text.replace(Regex("""(?U)\B\w"""), "_")
 // HTTP-Fehler mit Statuscode. Android selbst wirft bei jedem (404, 429, 503) nur FileNotFoundException mit der URL.
 class HttpError(val code: Int) : IOException("HTTP $code")
 
+// Deezer hat den Song nicht mehr. Anders als bei Netzwerkfehlern oder Quota hilft hier der naechste Song.
+class GoneFromDeezer : IOException("Nicht mehr bei Deezer")
+
+// Deezer meldet Fehler mit HTTP 200 und einem "error"-Objekt, 800 = gibt es nicht (mehr).
+fun deezerError(json: JSONObject) = json.optJSONObject("error")?.let {
+    if (it.optInt("code") == 800) GoneFromDeezer() else IOException(it.optString("message"))
+}
+
 // Text fuers Fehler-Banner: Netzwerkfehler verstaendlich statt Java-Meldung, eigene ("Nichts gefunden") bleiben.
 fun errorMessage(e: Exception) = when (e) {
     is SocketTimeoutException -> "Keine Antwort vom Server – bitte nochmal versuchen"

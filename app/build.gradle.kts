@@ -27,6 +27,17 @@ android {
         versionName = "$commits"
     }
 
+    buildTypes {
+        release {
+            // Compose ist ohne R8 und mit Debug-Pruefungen langsamer, und die App hat viel Animation. Dazu 2,6 statt 16 MB.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // ponytail: Debug-Schluessel, damit die APK sich ueber lokale Builds installieren laesst; fuer den Play Store eigener Schluessel.
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true // BuildConfig.VERSION_NAME fuers Setup

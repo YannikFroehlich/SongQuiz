@@ -81,6 +81,9 @@ internal fun Reveal(vm: GameViewModel) {
     YearDisplay(vm, song, Modifier.enter(3))
     // Solange Deezer offen ist, pausiert die Hoerprobe; beim Aufloesen laeuft kein Countdown.
     val uri = LocalUriHandler.current
+    TextButton(vm::replay, Modifier.enter(3)) {
+        Text("↺ Nochmal hören", color = Brand.Muted)
+    }
     TextButton({ uri.openUri("https://www.deezer.com/track/${song.id}") }, Modifier.enter(3)) {
         Text("▶ Ganzen Song in Deezer hören", color = Brand.Muted)
     }
