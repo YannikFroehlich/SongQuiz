@@ -120,7 +120,13 @@ data class Game(
     val exactYears: List<Int> = List(scores.size) { 0 },
     // Pro Spieler: Songs in Folge mit Punkten, fuer den Serien-Bonus (siehe streakBonus).
     val streaks: List<Int> = List(scores.size) { 0 },
+    // Pro Spieler: wie oft "Anderer Song" schon etwas gekostet hat.
+    val skips: List<Int> = List(scores.size) { 0 },
 ) {
+    fun skipsLeft(player: Int) = MAX_SKIPS - skips[player]
+
+    fun skipped(player: Int) = copy(skips = skips.mapIndexed { i, n -> if (i == player) n + 1 else n })
+
     // Song gewertet: answering bekommt points (und ggf. den Serien-Bonus), owner die Karte in die Zeitleiste und dafuer 1 Punkt.
     // Danach ist der Naechste dran, ausser beim Buzzer (dort bestimmt das Druecken, wer antwortet).
     // exact = answering hat das Jahr genau getroffen.
@@ -180,6 +186,7 @@ data class Game(
         tokens = tokens + startTokens,
         exactYears = exactYears + 0,
         streaks = streaks + 0,
+        skips = skips + 0,
     )
 
     // Spieler i geht, mit Punkten und Karten. Wer nach ihm kam, rueckt eine Nummer vor;
@@ -193,6 +200,7 @@ data class Game(
             tokens = tokens.filterIndexed { k, _ -> k != i },
             exactYears = exactYears.filterIndexed { k, _ -> k != i },
             streaks = streaks.filterIndexed { k, _ -> k != i },
+            skips = skips.filterIndexed { k, _ -> k != i },
             answers = answers.map { (p, points) -> (if (p == i) -1 else shift(p)) to points },
             turn = shift(turn) % left,
             starter = shift(starter) % left,
@@ -244,9 +252,16 @@ data class Game(
         return copy(tokens = k).scored(card, null, 0, owner = if (right) turn else thief)
     }
 
+    // Laufende Runde ab 1. Eine Runde = jeder einmal dran; ohne Zugfolge (Buzzer, Jahres-Duell) = ein Song.
+    // ponytail: zaehlt Songs durch aktuelle Spielerzahl, Spielerwechsel verschieben die Runde; eigener Zaehler, falls das stoert.
+    fun round(rounds: Boolean) = history.size / (if (rounds) scores.size else 1) + 1
+
+    // Punkteziel erreicht oder alle Runden gespielt (limit 0 = ohne Rundenlimit).
+    fun finished(target: Int, limit: Int, rounds: Boolean) = reached(target) || (limit > 0 && round(rounds) > limit)
+
     // Ziel erst am Rundenende pruefen, damit alle gleich oft dran waren. Ohne Runden (Buzzer, Jahres-Duell:
     // alle raten jeden Song) nach jedem Song. Gleichstand an der Spitze: Stechen, bis einer vorne liegt.
-    fun over(target: Int, rounds: Boolean) = reached(target) && (!rounds || turn == starter) && !tied
+    fun over(target: Int, rounds: Boolean, limit: Int = 0) = finished(target, limit, rounds) && (!rounds || turn == starter) && !tied
 
     fun reached(target: Int) = target > 0 && scores.any { it >= target }
 
@@ -310,6 +325,7 @@ fun gameJson(game: Game, deck: List<Long>, pos: Int): JSONObject = JSONObject()
     .put("answers", JSONArray(game.answers.map { JSONArray(listOf(it.first, it.second)) }))
     .put("exact", JSONArray(game.exactYears))
     .put("streaks", JSONArray(game.streaks))
+    .put("skips", JSONArray(game.skips))
 
 fun gameOf(json: JSONObject): Triple<Game, List<Long>, Int> {
     val scores = json.getJSONArray("scores")
@@ -328,6 +344,7 @@ fun gameOf(json: JSONObject): Triple<Game, List<Long>, Int> {
             ?: emptyList(),
         exactYears = List(scores.length()) { json.optJSONArray("exact")?.optInt(it) ?: 0 },
         streaks = List(scores.length()) { json.optJSONArray("streaks")?.optInt(it) ?: 0 },
+        skips = List(scores.length()) { json.optJSONArray("skips")?.optInt(it) ?: 0 },
     )
     return Triple(game, List(deck.length()) { deck.getLong(it) }, json.getInt("pos"))
 }
@@ -356,6 +373,9 @@ fun duelPoints(guesses: Map<Int, Int>, year: Int): Map<Int, Int> {
 
 // Hoeher/Tiefer: Tipp "neuer" (newer) oder "aelter" gegen das Jahr des vorherigen Songs. Gleiches Jahr zaehlt fuer beide.
 fun higherRight(previous: Int, year: Int, newer: Boolean) = if (newer) year >= previous else year <= previous
+
+// So oft darf jeder Spieler pro Spiel einen Song ablehnen, den er schon hoeren konnte.
+const val MAX_SKIPS = 2
 
 // Intro: so viele Sekunden laeuft die Hoerprobe pro Stufe, immer ab ihrem Anfang.
 val SNIPPET_SECONDS = listOf(1, 3, 8, 15)

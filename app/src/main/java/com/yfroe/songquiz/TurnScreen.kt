@@ -331,7 +331,7 @@ internal fun Turn(vm: GameViewModel) {
         } else if (!vm.pixel) { // Cover-Modus: Musik erst beim Aufloesen
             SoftButton("↺  Nochmal hören", vm::replay, Modifier.weight(1f), enabled = live)
         }
-        SoftButton("Anderer Song  ›", vm::skip, Modifier.weight(1f))
+        SoftButton(vm.skipsLeft?.let { "Anderer Song · $it" } ?: "Anderer Song  ›", vm::skip, Modifier.weight(1f), enabled = vm.skipsLeft != 0)
     }
     if (vm.hitster && cards.isNotEmpty() && vm.tokens[vm.turn] >= 3) {
         SoftButton("Karte kaufen · 3 Token", vm::buyCard, Modifier.fillMaxWidth().enter(4), enabled = live && vm.year != null)

@@ -249,6 +249,9 @@ internal fun Setup(vm: GameViewModel) {
         }
         Text(if (vm.hitster) "Karten zum Sieg" else "Punkte zum Sieg", style = MaterialTheme.typography.titleSmall)
         Choices(listOf("5" to 5, "10" to 10, "15" to 15, "20" to 20, "Endlos" to 0), vm.target) { vm.target = it }
+        // Nach vm.mode wie oben. Buzzer und Jahres-Duell haben keine Zugfolge, dort zaehlt jeder Song als Runde.
+        Text(if (vm.mode == Mode.BUZZER || vm.mode == Mode.DUEL) "Songs (oder Ziel, was zuerst kommt)" else "Runden (oder Ziel, was zuerst kommt)", style = MaterialTheme.typography.titleSmall)
+        Choices(listOf("Aus" to 0, "5" to 5, "10" to 10, "15" to 15, "20" to 20), vm.maxRounds) { vm.maxRounds = it }
         Text("Soundeffekte", style = MaterialTheme.typography.titleSmall)
         Choices(listOf("An" to true, "Aus" to false), vm.sounds) {
             vm.sounds = it

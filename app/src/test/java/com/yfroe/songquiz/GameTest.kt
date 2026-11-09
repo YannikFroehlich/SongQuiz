@@ -160,6 +160,36 @@ class GameTest {
     }
 
     @Test
+    fun skipsCountPerPlayerAndSurviveSaving() {
+        val g = Game(listOf(0, 0)).skipped(1)
+        assertEquals(MAX_SKIPS, g.skipsLeft(0))
+        assertEquals(MAX_SKIPS - 1, g.skipsLeft(1))
+        assertEquals(listOf(1), g.without(0).skips)
+        assertEquals(listOf(0, 1, 0), g.withPlayer(emptyList(), 0).skips)
+        assertEquals(g, gameOf(gameJson(g, listOf(5L), 0)).first)
+    }
+
+    @Test
+    fun roundLimitEndsAfterEveryoneHadTheirTurns() {
+        var g = Game(listOf(0, 0))
+        repeat(3) {
+            g = g.scored(card(1980), g.turn, if (g.turn == 0) 1 else 0)
+            assertFalse(g.over(target = 0, rounds = true, limit = 2))
+        }
+        g = g.scored(card(1980), g.turn, 0)
+        assertTrue(g.over(target = 0, rounds = true, limit = 2))
+        assertFalse(g.over(target = 0, rounds = true)) // ohne Limit endlos
+        // Gleichstand: Stechen statt Ende
+        val tie = g.copy(scores = listOf(3, 3))
+        assertTrue(tie.finished(target = 0, limit = 2, rounds = true))
+        assertFalse(tie.over(target = 0, rounds = true, limit = 2))
+        // Ohne Zugfolge zaehlt jeder Song als Runde
+        val songs = Game(listOf(1, 0), history = List(1) { card(1980) })
+        assertFalse(songs.over(target = 0, rounds = false, limit = 2))
+        assertTrue(songs.copy(history = List(2) { card(1980) }).over(target = 0, rounds = false, limit = 2))
+    }
+
+    @Test
     fun highlightsFromScoredSongs() {
         val g = Game(listOf(0, 0))
             .scored(card(1990), answering = 0, points = 2)

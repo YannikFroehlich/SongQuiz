@@ -428,7 +428,8 @@ private fun ResultBadge(symbol: String, title: String, text: String, color: Colo
 internal fun Scoreboard(vm: GameViewModel, modifier: Modifier = Modifier) {
     val best = vm.scores.maxOrNull() ?: 0
     val goal = if (vm.target > 0) vm.target else maxOf(best, 1)
-    Section(if (vm.target > 0) "Stand · Ziel ${vm.target} ${unit(vm, vm.target)}" else "Stand", modifier) {
+    val title = listOfNotNull("Stand", "Ziel ${vm.target} ${unit(vm, vm.target)}".takeIf { vm.target > 0 }, vm.roundText).joinToString(" · ")
+    Section(title, modifier) {
         vm.scores.forEachIndexed { i, score ->
             val color = playerColor(i)
             // Gleich nach dem Werten (also im naechsten Zug): Balken und Zahl starten beim alten Stand, dann steigt

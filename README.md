@@ -47,7 +47,8 @@ Außerdem: 3-2-1 vor jedem Song, Countdown, kurze Hörprobe an zufälliger Stell
 und ausgeblendet), "Nur Hits" (die bekanntere Hälfte jeder Playlist nach Deezer-Beliebtheit), Bonusrunde
 (jeder 5. Song zählt doppelt, bei 5 Spielern jeder 6., nicht im Hitster), Serien-Bonus (wer 3 Songs in Folge punktet, bekommt 1 Punkt
 extra, ebenso beim 6., 9. ...; im Buzzer und Jahres-Duell reißt die Serie auch, wenn ein anderer punktet; nicht
-im Hitster), Stechen bei Gleichstand am Punkteziel, Playlists
+im Hitster), Stechen bei Gleichstand am Punkteziel oder Rundenende, Spiellänge in Runden (jeder einmal dran; im
+Buzzer und Jahres-Duell in Songs), 2× „Anderer Song“ pro Spieler und Spiel (kaputte Songs kosten nichts), Playlists
 suchen oder per Deezer-Link hinzufügen und mehrere mischen, Künstler-Runde (Suche nach einem Künstler
 nimmt die Top-Songs), Ansagen per Sprachausgabe (wer dran ist, wer gewinnt), beim Auflösen den ganzen
 Song in Deezer öffnen, letzten Zug rückgängig machen, Spieler

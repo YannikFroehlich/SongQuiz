@@ -90,6 +90,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var chosen by mutableStateOf(setOf(0))
         private set
     var target by mutableStateOf(10) // 0 = ohne Punkteziel
+    var maxRounds by mutableStateOf(0) // 0 = ohne Rundenlimit
     var countdown by mutableStateOf(30) // Sekunden zum Raten, 0 = aus
     var sounds by mutableStateOf(true)
     var clip by mutableStateOf(0) // Sekunden Hoerprobe ab zufaelliger Stelle, 0 = ganze Hoerprobe ab Anfang
@@ -197,7 +198,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private var deck = mutableListOf<Long>()
     private var pos = 0
     private var player: MediaPlayer? = null
-    private var ready = false
+    private var ready by mutableStateOf(false)
     private var background = false
     private var held = false
     private val stopped get() = background || held || focusLost
@@ -252,6 +253,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         chosen = (settings.getString("chosen", null)?.split(',')?.mapNotNull { it.toIntOrNull() } ?: listOf(settings.getInt("playlist", 0)))
             .filter { it in playlists.indices }.toSet().ifEmpty { setOf(0) }
         target = settings.getInt("target", target)
+        maxRounds = settings.getInt("max_rounds", maxRounds)
         countdown = settings.getInt("countdown", countdown)
         // "hitster": Einstellung von vor dem Buzzer-Modus
         mode = Mode.valueOf(settings.getString("mode", null) ?: if (settings.getBoolean("hitster", false)) "HITSTER" else "CLASSIC")
@@ -304,6 +306,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             .putString("names", JSONArray(names.toList()).toString())
             .putString("chosen", chosen.joinToString(","))
             .putInt("target", target)
+            .putInt("max_rounds", maxRounds)
             .putInt("countdown", countdown)
             .putString("mode", mode.name)
             .putString("player_modes", playerModes.joinToString(",") { it.name })
@@ -339,13 +342,17 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         busy = true
         launchJob {
             try {
-                deck = chosen.flatMap { playlists[it].second }.distinct().map { id ->
-                    // ponytail: nur die ersten 2000 Songs einer Playlist, reicht fuer jede Party.
-                    val data = getJson(tracksUrl(id)).getJSONArray("data")
-                    (0 until data.length()).map { data.getJSONObject(it) }
-                        .filter { it.optBoolean("readable") && it.optString("preview").isNotEmpty() }
-                        // Pro Playlist, damit beim Mischen die 60er nicht gegen die heute beliebteren 2010er verlieren.
-                        .let { tracks -> if (hitsOnly) tracks.sortedByDescending { it.optInt("rank") }.take((tracks.size + 1) / 2) else tracks }
+                deck = coroutineScope {
+                    chosen.flatMap { playlists[it].second }.distinct().map { id ->
+                        async {
+                            // ponytail: nur die ersten 2000 Songs einer Playlist, reicht fuer jede Party.
+                            val data = getJson(tracksUrl(id)).getJSONArray("data")
+                            (0 until data.length()).map { data.getJSONObject(it) }
+                                .filter { it.optBoolean("readable") && it.optString("preview").isNotEmpty() }
+                                // Pro Playlist, damit beim Mischen die 60er nicht gegen die heute beliebteren 2010er verlieren.
+                                .let { tracks -> if (hitsOnly) tracks.sortedByDescending { it.optInt("rank") }.take((tracks.size + 1) / 2) else tracks }
+                        }
+                    }.awaitAll()
                 }
                     // Jede Playlist gleich oft, sonst kommen die 60er (60 Songs) seltener dran als die 80er (100).
                     .let(::evenMix)
@@ -602,7 +609,19 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun skip() = launchJob { loadSong() }
+    // Freie "Anderer Song"-Versuche des Spielers am Zug. null = kostet gerade nichts: Es antwortet noch keiner
+    // (Buzzer, Duell), der Song laeuft noch nicht oder ist kaputt.
+    val skipsLeft get() = answering?.takeIf { song != null && intro == 0 && errorText == null && (ready || pixel) }?.let(game::skipsLeft)
+
+    fun skip() {
+        val left = skipsLeft
+        if (left == 0) return
+        if (left != null) {
+            game = game.skipped(turn)
+            saveGame()
+        }
+        launchJob { loadSong() }
+    }
 
     // Buzzer: Musik und Countdown anhalten, Spieler i antwortet.
     fun buzz(i: Int) {
@@ -672,8 +691,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         return p + (player?.let { game.streakBonus(it, p) } ?: 0)
     }
 
-    // Ziel erreicht, aber Gleichstand an der Spitze: Es wird weitergespielt.
-    val tiebreak get() = game.reached(target) && game.tied
+    // Buzzer und Jahres-Duell: Alle raten jeden Song, es gibt keine Zugfolge.
+    private val takesTurns get() = !buzzer && !duel
+
+    // Ziel oder Rundenlimit erreicht, aber Gleichstand an der Spitze: Es wird weitergespielt.
+    val tiebreak get() = game.finished(target, maxRounds, takesTurns) && game.tied
+
+    // "Runde 3/10" fuer den Punktestand, null = ohne Rundenlimit. Im Stechen bleibt die letzte stehen.
+    val roundText get() = if (maxRounds == 0) null else "${if (takesTurns) "Runde" else "Song"} ${game.round(takesTurns).coerceAtMost(maxRounds)}/$maxRounds"
 
     // exact = Jahr genau getroffen (fuer die Highlights).
     fun score(points: Int, exact: Boolean = false) {
@@ -728,7 +753,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (y != null) saveStats(hits.entries.fold(stats) { s, (p, hit) -> s.withSong(names[p].trim(), y, hit) })
         lastGain = next.scores.zip(game.scores) { n, o -> n - o }
         game = next
-        if (game.over(target, rounds = !buzzer && !duel)) {
+        if (game.over(target, takesTurns, maxRounds)) {
             end()
         } else {
             saveGame()
