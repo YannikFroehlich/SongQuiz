@@ -149,6 +149,17 @@ class GameTest {
     }
 
     @Test
+    fun bonusRotatesThroughFivePlayers() {
+        var g = Game(List(5) { 0 })
+        val got = mutableSetOf<Int>()
+        repeat(30) {
+            if (g.bonus) got += g.turn
+            g = g.scored(card(1980), g.turn, 0)
+        }
+        assertEquals(5, got.size)
+    }
+
+    @Test
     fun highlightsFromScoredSongs() {
         val g = Game(listOf(0, 0))
             .scored(card(1990), answering = 0, points = 2)

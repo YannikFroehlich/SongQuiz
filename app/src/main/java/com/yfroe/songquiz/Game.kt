@@ -252,8 +252,8 @@ data class Game(
 
     val tied get() = scores.count { it == scores.maxOrNull() } > 1
 
-    // Der naechste Song ist der 5., 10., 15. ... gewertete.
-    val bonus get() = (history.size + 1) % 5 == 0
+    // Der naechste Song ist der 5., 10., 15. ... gewertete. Bei 5 Spielern jeder 6., sonst traefe es immer denselben.
+    val bonus get() = (history.size + 1) % (if (scores.size == 5) 6 else 5) == 0
 }
 
 // Statistik ueber alle Spiele, pro Spielername. decades: Jahrzehnt (z.B. 1980) -> Treffer von gespielten Songs.

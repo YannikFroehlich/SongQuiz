@@ -45,7 +45,7 @@ Andere Musik-Apps pausieren, solange ein Song läuft. Ein Anruf hält Musik und 
 
 Außerdem: 3-2-1 vor jedem Song, Countdown, kurze Hörprobe an zufälliger Stelle (10 s oder 5 s, weich ein-
 und ausgeblendet), "Nur Hits" (die bekanntere Hälfte jeder Playlist nach Deezer-Beliebtheit), Bonusrunde
-(jeder 5. Song zählt doppelt, nicht im Hitster), Serien-Bonus (wer 3 Songs in Folge punktet, bekommt 1 Punkt
+(jeder 5. Song zählt doppelt, bei 5 Spielern jeder 6., nicht im Hitster), Serien-Bonus (wer 3 Songs in Folge punktet, bekommt 1 Punkt
 extra, ebenso beim 6., 9. ...; im Buzzer und Jahres-Duell reißt die Serie auch, wenn ein anderer punktet; nicht
 im Hitster), Stechen bei Gleichstand am Punkteziel, Playlists
 suchen oder per Deezer-Link hinzufügen und mehrere mischen, Künstler-Runde (Suche nach einem Künstler

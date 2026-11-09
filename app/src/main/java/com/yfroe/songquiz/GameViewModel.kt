@@ -36,6 +36,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -470,8 +471,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if ((effect != Effect.NONE || pixel) && s != null) {
             stopMusic()
             play(s.preview, null)
-        } else if (snippet) {
-            // Intro: Jetzt laeuft die ganze Hoerprobe von vorn (clipMillis ist beim Aufloesen 0).
+        } else if (snippet || clip > 0) {
+            // Intro oder kurze Hoerprobe: Jetzt laeuft die ganze Hoerprobe von vorn (clipMillis ist beim Aufloesen 0).
             replay()
         } else if (pausedByBuzz) {
             // Buzzer: Beim Druecken angehaltene Musik laeuft beim Aufloesen weiter.
@@ -485,14 +486,15 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         runTimer()
     }
 
-    // Zaehlt nur, solange die App im Vordergrund ist (wie die Musik), und loest bei 0 automatisch auf.
+    // Zaehlt nur, solange die App im Vordergrund ist (wie die Musik) und die Hoerprobe geladen (Cover-Modus hat keine).
+    // Loest bei 0 automatisch auf.
     private fun runTimer() {
         timer?.cancel()
         if (countdown == 0) return
         timer = viewModelScope.launch {
             while (remaining > 0) {
                 delay(1000)
-                if (!stopped) {
+                if (!stopped && (ready || pixel)) {
                     remaining--
                     if (remaining in 1..5) sound(Sfx.Sound.TICK)
                 }
@@ -1021,7 +1023,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (i >= pos) deck.add(pos, deck.removeAt(i))
         repeat(5) {
             val s = songOf(nextTrack())
-            (checkedYear(s) ?: s.deezerYear)?.let { return Card(it, s.title, s.artist, s.id) }
+            (quickYear(s) ?: s.deezerYear)?.let { return Card(it, s.title, s.artist, s.id) }
         }
         throw IOException("Keine Startkarten gefunden")
     }
@@ -1031,10 +1033,17 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun lookupYear(s: Song) {
-        val found = checkedYear(s)
+        val found = quickYear(s)
         // Wurde waehrend der Suche schon korrigiert, gewinnt die Korrektur.
         if (year != null) return
         round = round.copy(year = found ?: s.deezerYear, yearChecked = found != null)
+    }
+
+    // Faellt MusicBrainz aus, dauern die Versuche Minuten und das Spiel steht. Darum hoechstens 8 s warten.
+    // Eigene Coroutine, weil blockierendes HTTP nicht abbrechbar ist; was spaeter kommt, landet im Cache.
+    private suspend fun quickYear(s: Song): Int? {
+        val lookup = viewModelScope.async { checkedYear(s) }
+        return withTimeoutOrNull(8_000) { lookup.await() }
     }
 
     // Aus dem Cache, sonst MusicBrainz, sonst Gemini. null = nur das Deezer-Jahr ist bekannt.
