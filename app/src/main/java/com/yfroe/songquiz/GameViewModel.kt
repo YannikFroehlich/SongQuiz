@@ -129,7 +129,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     val duel get() = mode == Mode.DUEL
     val snippet get() = playMode == Mode.SNIPPET
     val pixel get() = playMode == Mode.PIXEL
-    val higher get() = mode == Mode.HIGHER
+    val survival get() = mode == Mode.SURVIVAL
+    val higher get() = mode == Mode.HIGHER || survival
+    // Survival: laengste Serie aller Spiele, gespeichert in "settings"
+    var record by mutableStateOf(0)
+        private set
+    var newRecord by mutableStateOf(false)
+        private set
     // Gemischt: Multiple Choice bringt 3 statt 2, damit es mit den anderen (bis 4) mithaelt. Bei 4 Antworten trifft
     // auch Raten oft, darum nicht ganz 4.
     val choicePoints get() = if (mode == Mode.MIXED) 3 else 2
@@ -196,6 +202,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     private var deck = mutableListOf<Long>()
+    // Song -> Songs seiner Playlist, fuer Multiple Choice.
+    // ponytail: nicht gespeichert, nach einem Neustart kommen die falschen Antworten aus dem ganzen Deck.
+    private var pools = emptyMap<Long, List<Long>>()
     private var pos = 0
     private var player: MediaPlayer? = null
     private var ready by mutableStateOf(false)
@@ -266,6 +275,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         hitsOnly = settings.getBoolean("hits", hitsOnly)
         speech = settings.getBoolean("speech", speech)
         stats = loadStats()
+        record = settings.getInt("survival_record", 0)
         // Laufendes Spiel fortsetzen (z.B. nachdem Android die App im Hintergrund beendet hat).
         // Der Spieler am Zug bekommt einen neuen Song, weil der alte Preview-Link abgelaufen ist.
         if (resumeGame()) {
@@ -342,7 +352,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         busy = true
         launchJob {
             try {
-                deck = coroutineScope {
+                val lists = coroutineScope {
                     chosen.flatMap { playlists[it].second }.distinct().map { id ->
                         async {
                             // ponytail: nur die ersten 2000 Songs einer Playlist, reicht fuer jede Party.
@@ -354,6 +364,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }.awaitAll()
                 }
+                deck = lists
                     // Jede Playlist gleich oft, sonst kommen die 60er (60 Songs) seltener dran als die 80er (100).
                     .let(::evenMix)
                     // Derselbe Song unter mehreren Deezer-IDs (Single, Album, Compilation) kommt nur einmal dran.
@@ -361,6 +372,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     .map { it.getLong("id") }
                     .let { freshFirst(it, played.toList()) }.toMutableList()
                 check(deck.isNotEmpty()) { "Keine abspielbaren Songs gefunden" }
+                pools = poolsOf(lists.map { list -> list.map { it.getLong("id") } }, deck.toSet())
                 pos = 0
                 // Hitster: wie im Original startet jeder mit einer offenen Karte, und sie zaehlt mit.
                 val startCards = List(names.size) { if (hitster) listOf(startCard()) else emptyList() }
@@ -637,6 +649,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     // Wer gedrueckt hat, weiss es doch nicht: fuer diesen Song raus, die anderen duerfen wieder.
     fun pass() {
+        game = game.buzzMissed(turn)
+        saveGame()
         round = round.copy(out = out + turn, buzzed = false)
         if (out.size == scores.size) return reveal()
         if (pausedByBuzz) player?.run { start(); playing = true }
@@ -676,12 +690,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     // Hitster wie im Original: 3 Tokens, und die Karte kommt ohne Raten an den richtigen Platz.
     fun buyCard() {
         val y = year ?: return
-        round = round.copy(slot = rightSlot(timelines[turn].map(Card::year), y), bought = true)
+        // Gekaufte Karte kann keiner klauen, also behalten Klauer ihren Token.
+        round = round.copy(slot = rightSlot(timelines[turn].map(Card::year), y), bought = true, challenges = emptyMap())
         reveal()
     }
 
     // Bonusrunde: jeder 5. Song zaehlt doppelt.
-    val bonus get() = bonusRounds && !hitster && game.bonus
+    val bonus get() = bonusRounds && !hitster && !survival && game.bonus
 
     val streaks get() = game.streaks
 
@@ -695,10 +710,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private val takesTurns get() = !buzzer && !duel
 
     // Ziel oder Rundenlimit erreicht, aber Gleichstand an der Spitze: Es wird weitergespielt.
-    val tiebreak get() = game.finished(target, maxRounds, takesTurns) && game.tied
+    val tiebreak get() = !survival && game.finished(target, maxRounds, takesTurns) && game.tied
 
     // "Runde 3/10" fuer den Punktestand, null = ohne Rundenlimit. Im Stechen bleibt die letzte stehen.
-    val roundText get() = if (maxRounds == 0) null else "${if (takesTurns) "Runde" else "Song"} ${game.round(takesTurns).coerceAtMost(maxRounds)}/$maxRounds"
+    val roundText get() = if (maxRounds == 0 || survival) null else "${if (takesTurns) "Runde" else "Song"} ${game.round(takesTurns).coerceAtMost(maxRounds)}/$maxRounds"
 
     // exact = Jahr genau getroffen (fuer die Highlights).
     fun score(points: Int, exact: Boolean = false) {
@@ -743,17 +758,29 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         commit(next, duelGuesses.mapValues { (p, _) -> p in points })
     }
 
+    // Survival: richtig = 1 Karte und weiter, falsch = Schluss. Ueber owner statt answering,
+    // denn die Punkte sind die Serie und der Serien-Bonus wuerde sie verfaelschen.
+    fun scoreSurvival() {
+        val right = higherResult == true
+        commit(game.scored(currentCard(), null, 0, owner = if (right) turn else null), mapOf(turn to right), over = !right)
+    }
+
+    private fun saveRecord(r: Int) {
+        record = r
+        settings.edit().putInt("survival_record", r).apply()
+    }
+
     private fun currentCard() = song?.let { Card(year ?: 0, it.title, it.artist, it.id) }
 
     // Neuen Spielstand uebernehmen, Rueckgaengig vorbereiten, dann naechster Song oder Spielende.
     // hits: wer bei diesem Song geraten hat -> ob mit Erfolg (fuer die Statistik).
-    private fun commit(next: Game, hits: Map<Int, Boolean>) {
+    private fun commit(next: Game, hits: Map<Int, Boolean>, over: Boolean = next.over(target, takesTurns, maxRounds)) {
         val back = snapshot()
         val y = year
         if (y != null) saveStats(hits.entries.fold(stats) { s, (p, hit) -> s.withSong(names[p].trim(), y, hit) })
         lastGain = next.scores.zip(game.scores) { n, o -> n - o }
         game = next
-        if (game.over(target, takesTurns, maxRounds)) {
+        if (over) {
             end()
         } else {
             saveGame()
@@ -768,6 +795,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val oldGame = game
         val oldRound = round
         val oldStats = stats
+        val oldRecord = record
         return {
             job?.cancel()
             timer?.cancel()
@@ -777,6 +805,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             lastGain = emptyList()
             intro = 0 // falls der naechste Song gerade im 3-2-1 war
             saveStats(oldStats) // auch die Siege, falls das Werten das Spiel beendet hatte
+            saveRecord(oldRecord)
             undo = null
             errorText = null
             saveGame()
@@ -789,8 +818,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun end() {
         undo = null
-        // Nur Spiele mit mindestens einem gewerteten Song zaehlen.
-        if (history.isNotEmpty()) saveStats(stats.withGame(names.map { it.trim() }, scores))
+        // Survival spielen alle zusammen: kein Sieger fuer die Statistik, dafuer die Serie.
+        if (survival) {
+            newRecord = scores.sum() > record
+            if (newRecord) saveRecord(scores.sum())
+        } else if (history.isNotEmpty()) {
+            // Nur Spiele mit mindestens einem gewerteten Song zaehlen.
+            saveStats(stats.withGame(names.map { it.trim() }, scores))
+        }
         job?.cancel()
         timer?.cancel()
         stopMusic()
@@ -811,6 +846,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             val best = scores.maxOrNull() ?: 0
             val winners = scores.indices.filter { scores[it] == best }
             return when {
+                survival -> "Serie: ${scores.sum()}" + if (newRecord) " – neuer Rekord!" else " · Rekord ${record}"
                 isDraw(scores) -> "Unentschieden!"
                 winners.size > 1 -> winners.joinToString(" & ") { name(it) } + " gewinnen!"
                 else -> winners.joinToString { name(it) } + " gewinnt!"
@@ -943,7 +979,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             // Falsche Antworten: 3 andere Songs aus derselben Playlist, gleichzeitig geholt. Doppelte gibt es
             // nicht, das Deck ist beim Start nach Kuenstler und Titel bereinigt.
             val others = coroutineScope {
-                deck.filter { it != s.id }.shuffled().take(3).map { id ->
+                (pools[s.id]?.takeIf { it.size > 3 } ?: deck).filter { it != s.id }.shuffled().take(3).map { id ->
                     async {
                         try {
                             songOf(getJson("https://api.deezer.com/track/$id"))

@@ -327,7 +327,7 @@ internal fun Turn(vm: GameViewModel) {
     }
     Row(Modifier.enter(4), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (vm.buzzed) {
-            SoftButton("✗  Weiß es nicht", vm::pass, Modifier.weight(1f))
+            SoftButton("✗  Weiß nicht · −1", vm::pass, Modifier.weight(1f))
         } else if (!vm.pixel) { // Cover-Modus: Musik erst beim Aufloesen
             SoftButton("↺  Nochmal hören", vm::replay, Modifier.weight(1f), enabled = live)
         }

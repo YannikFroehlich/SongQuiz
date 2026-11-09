@@ -160,6 +160,29 @@ class GameTest {
     }
 
     @Test
+    fun wrongBuzzCostsOnePoint() {
+        val g = Game(listOf(2, 0))
+        assertEquals(listOf(1, 0), g.scored(card(1980), answering = 0, points = 0, buzzer = true).scores)
+        assertEquals(listOf(4, 0), g.scored(card(1980), answering = 0, points = 2, buzzer = true).scores)
+        assertEquals(listOf(1, 0), g.buzzMissed(0).scores)
+        assertEquals(listOf(2, 0), g.scored(card(1980), answering = 0, points = 0).scores) // nur im Buzzer
+    }
+
+    @Test
+    fun poolsKeepOnlyDeckSongsOfTheSamePlaylist() {
+        val pools = poolsOf(listOf(listOf(1L, 2L, 3L), listOf(4L)), setOf(1L, 2L, 4L))
+        assertEquals(mapOf(1L to listOf(1L, 2L), 2L to listOf(1L, 2L), 4L to listOf(4L)), pools)
+    }
+
+    @Test
+    fun survivalCardsCountWithoutStreakBonus() {
+        var g = Game(listOf(0))
+        repeat(6) { g = g.scored(card(1980), null, 0, owner = g.turn) }
+        assertEquals(listOf(6), g.scores)
+        assertEquals(listOf(0), g.streaks)
+    }
+
+    @Test
     fun skipsCountPerPlayerAndSurviveSaving() {
         val g = Game(listOf(0, 0)).skipped(1)
         assertEquals(MAX_SKIPS, g.skipsLeft(0))

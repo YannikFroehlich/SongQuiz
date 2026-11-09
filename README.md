@@ -14,7 +14,8 @@ herum. Für Teams einfach Teamnamen statt Spielernamen eintragen.
   der Klauer richtig, bekommt der Klauer die Karte. Für 3 Tokens gibt es die Karte ohne Raten. Am Ende
   zeigt die App alle Zeitleisten.
 - **Buzzer:** Alle raten gleichzeitig, wer zuerst auf seinen Namen drückt, antwortet. Wer es doch
-  nicht weiß, ist für den Song raus, und die anderen dürfen nochmal.
+  nicht weiß, verliert 1 Punkt und ist für den Song raus, die anderen dürfen nochmal. Falsch geantwortet
+  kostet ebenfalls 1 Punkt.
 - **Multiple Choice:** Der Spieler am Zug tippt eine von 4 Antworten (Titel und Künstler), richtig = 2
   Punkte. Die falschen Antworten sind andere Songs aus derselben Playlist. Gut für Kinder und alle, die
   wenig Musik kennen.
@@ -32,6 +33,8 @@ herum. Für Teams einfach Teamnamen statt Spielernamen eintragen.
 - **Höher/Tiefer:** Der Spieler am Zug sieht den vorherigen Song mit Jahr und tippt, ob der neue älter oder
   neuer ist. Richtig = 1 Punkt, gleiches Jahr zählt immer. Der erste Song wird mit einer offenen Startkarte
   verglichen. Durch den Serien-Bonus lohnen sich lange Serien.
+- **Survival:** Höher/Tiefer gemeinsam oder allein: Jeder richtige Tipp verlängert die Serie, der erste Fehler
+  beendet sie. Die längste Serie bleibt als Rekord.
 
 Das „ⓘ“ an jedem Modus erklärt die Regeln auch in der App. Am Ende startet „Nochmal spielen“ sofort ein
 neues Spiel mit denselben Spielern und Einstellungen.

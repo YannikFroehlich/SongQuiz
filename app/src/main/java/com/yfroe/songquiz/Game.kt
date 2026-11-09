@@ -127,6 +127,9 @@ data class Game(
 
     fun skipped(player: Int) = copy(skips = skips.mapIndexed { i, n -> if (i == player) n + 1 else n })
 
+    // Buzzer: "Weiß es nicht" nach dem Druecken, gleicher Abzug wie in scored.
+    fun buzzMissed(player: Int) = copy(scores = scores.mapIndexed { i, n -> if (i == player) n - 1 else n })
+
     // Song gewertet: answering bekommt points (und ggf. den Serien-Bonus), owner die Karte in die Zeitleiste und dafuer 1 Punkt.
     // Danach ist der Naechste dran, ausser beim Buzzer (dort bestimmt das Druecken, wer antwortet).
     // exact = answering hat das Jahr genau getroffen.
@@ -146,6 +149,8 @@ data class Game(
         }
         val extra = answering?.let { streakBonus(it, points) } ?: 0
         if (answering != null) s[answering] += points + extra
+        // Buzzer: gedrueckt und nichts gewusst kostet 1 Punkt, sonst lohnt sich blindes Druecken.
+        if (buzzer && answering != null && points == 0) s[answering]--
         // Wer mitgeraten hat: beim Buzzer alle, sonst der Antwortende. Hitster (keiner antwortet) zaehlt keine Serien.
         val guessed = if (buzzer) scores.indices.associateWith { if (it == answering) points else 0 } else answering?.let { mapOf(it to points) }.orEmpty()
         return copy(
@@ -374,6 +379,10 @@ fun duelPoints(guesses: Map<Int, Int>, year: Int): Map<Int, Int> {
 // Hoeher/Tiefer: Tipp "neuer" (newer) oder "aelter" gegen das Jahr des vorherigen Songs. Gleiches Jahr zaehlt fuer beide.
 fun higherRight(previous: Int, year: Int, newer: Boolean) = if (newer) year >= previous else year <= previous
 
+// Multiple Choice: zu jedem Song die Songs seiner Playlist, die im Deck sind (nicht die als Doppelte aussortierten).
+fun poolsOf(playlists: List<List<Long>>, deck: Set<Long>): Map<Long, List<Long>> =
+    playlists.map { list -> list.filter { it in deck } }.flatMap { pool -> pool.map { it to pool } }.toMap()
+
 // So oft darf jeder Spieler pro Spiel einen Song ablehnen, den er schon hoeren konnte.
 const val MAX_SKIPS = 2
 
@@ -406,5 +415,6 @@ enum class Screen { SETUP, TURN, REVEAL, END, STATS }
 // PIXEL ("Cover" in der App): das Album-Cover erst grob verpixelt, dann immer schaerfer, Musik erst beim Aufloesen.
 // MIXED ("Gemischt" in der App): jeder Spieler spielt CLASSIC, CHOICE, SNIPPET oder PIXEL, reihum.
 // HIGHER ("Höher/Tiefer" in der App): der Spieler am Zug tippt, ob der Song aelter oder neuer ist als der vorherige.
-enum class Mode { CLASSIC, HITSTER, BUZZER, CHOICE, DUEL, SNIPPET, PIXEL, MIXED, HIGHER }
+// SURVIVAL: wie HIGHER, aber alle spielen zusammen und der erste Fehler beendet die Serie.
+enum class Mode { CLASSIC, HITSTER, BUZZER, CHOICE, DUEL, SNIPPET, PIXEL, MIXED, HIGHER, SURVIVAL }
 

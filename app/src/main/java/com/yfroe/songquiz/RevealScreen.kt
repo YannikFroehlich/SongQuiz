@@ -236,7 +236,7 @@ private fun ClassicScoring(vm: GameViewModel, song: Song, color: Color) {
     val points = if (vm.hint) maxOf(hits - 1, 0) else hits
     if (vm.hint) Text("Tipp genommen: −1 Punkt", style = MaterialTheme.typography.bodySmall, color = Brand.Muted)
     if (vm.bonus) Text("★ Bonusrunde: doppelte Punkte", color = Brand.Sun, fontWeight = FontWeight.Bold)
-    BigButton("Weiter  +${vm.gain(vm.answering, points)}", {
+    BigButton(if (vm.buzzer && points == 0) "Weiter  −1" else "Weiter  +${vm.gain(vm.answering, points)}", {
         vm.sound(if (points > 0) Sfx.Sound.RIGHT else Sfx.Sound.WRONG)
         vm.score(points, exact = yearExact)
     })
@@ -359,7 +359,11 @@ private fun HigherResult(vm: GameViewModel) {
     YearVerdict(vm, right, tipped, tipped)
     val points = if (right == true) 1 else 0
     if (vm.bonus) Text("★ Bonusrunde: doppelte Punkte", color = Brand.Sun, fontWeight = FontWeight.Bold)
-    BigButton("Weiter  +${vm.gain(vm.answering, points)}", { vm.score(points) }, enabled = right != null)
+    if (vm.survival) {
+        BigButton(if (right == false) "Serie zu Ende" else "Weiter  +1", vm::scoreSurvival, enabled = right != null)
+    } else {
+        BigButton("Weiter  +${vm.gain(vm.answering, points)}", { vm.score(points) }, enabled = right != null)
+    }
 }
 
 // Richtig oder falsch, sobald das Jahr da ist, mit Ton und Vibration. Rechnet bei einer Jahr-Korrektur
@@ -427,8 +431,13 @@ private fun ResultBadge(symbol: String, title: String, text: String, color: Colo
 @Composable
 internal fun Scoreboard(vm: GameViewModel, modifier: Modifier = Modifier) {
     val best = vm.scores.maxOrNull() ?: 0
-    val goal = if (vm.target > 0) vm.target else maxOf(best, 1)
-    val title = listOfNotNull("Stand", "Ziel ${vm.target} ${unit(vm, vm.target)}".takeIf { vm.target > 0 }, vm.roundText).joinToString(" · ")
+    val target = if (vm.survival) 0 else vm.target
+    val goal = if (target > 0) target else maxOf(best, 1)
+    val title = if (vm.survival) {
+        "Serie ${vm.scores.sum()} · Rekord ${vm.record}"
+    } else {
+        listOfNotNull("Stand", "Ziel $target ${unit(vm, target)}".takeIf { target > 0 }, vm.roundText).joinToString(" · ")
+    }
     Section(title, modifier) {
         vm.scores.forEachIndexed { i, score ->
             val color = playerColor(i)

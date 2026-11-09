@@ -141,9 +141,12 @@ internal fun Setup(vm: GameViewModel) {
                 Avatar("▦", Brand.Violet, 40.dp)
             }
         }
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ModeCard(vm, Mode.HIGHER, "Höher/Tiefer", "Ist der Song älter oder neuer als der vorherige?", Brand.Sky, Modifier.weight(1f)) {
                 Avatar("⇅", Brand.Sky, 40.dp)
+            }
+            ModeCard(vm, Mode.SURVIVAL, "Survival", "Höher/Tiefer ohne Netz – ein Fehler und die Serie ist vorbei", Brand.Wrong, Modifier.weight(1f)) {
+                Avatar("♥", Brand.Wrong, 40.dp)
             }
         }
     }
@@ -243,15 +246,18 @@ internal fun Setup(vm: GameViewModel) {
                     .forEach { (effect, label) -> ToggleChip(label, vm.effect == effect, Brand.Coral) { vm.effect = effect } }
             }
         }
-        if (!vm.hitster) {
+        if (!vm.hitster && vm.mode != Mode.SURVIVAL) {
             Text("Bonusrunde (jeder 5. Song zählt doppelt)", style = MaterialTheme.typography.titleSmall)
             Choices(listOf("An" to true, "Aus" to false), vm.bonusRounds) { vm.bonusRounds = it }
         }
-        Text(if (vm.hitster) "Karten zum Sieg" else "Punkte zum Sieg", style = MaterialTheme.typography.titleSmall)
-        Choices(listOf("5" to 5, "10" to 10, "15" to 15, "20" to 20, "Endlos" to 0), vm.target) { vm.target = it }
-        // Nach vm.mode wie oben. Buzzer und Jahres-Duell haben keine Zugfolge, dort zaehlt jeder Song als Runde.
-        Text(if (vm.mode == Mode.BUZZER || vm.mode == Mode.DUEL) "Songs (oder Ziel, was zuerst kommt)" else "Runden (oder Ziel, was zuerst kommt)", style = MaterialTheme.typography.titleSmall)
-        Choices(listOf("Aus" to 0, "5" to 5, "10" to 10, "15" to 15, "20" to 20), vm.maxRounds) { vm.maxRounds = it }
+        // Survival endet nur mit dem ersten Fehler.
+        if (vm.mode != Mode.SURVIVAL) {
+            Text(if (vm.hitster) "Karten zum Sieg" else "Punkte zum Sieg", style = MaterialTheme.typography.titleSmall)
+            Choices(listOf("5" to 5, "10" to 10, "15" to 15, "20" to 20, "Endlos" to 0), vm.target) { vm.target = it }
+            // Nach vm.mode wie oben. Buzzer und Jahres-Duell haben keine Zugfolge, dort zaehlt jeder Song als Runde.
+            Text(if (vm.mode == Mode.BUZZER || vm.mode == Mode.DUEL) "Songs (oder Ziel, was zuerst kommt)" else "Runden (oder Ziel, was zuerst kommt)", style = MaterialTheme.typography.titleSmall)
+            Choices(listOf("Aus" to 0, "5" to 5, "10" to 10, "15" to 15, "20" to 20), vm.maxRounds) { vm.maxRounds = it }
+        }
         Text("Soundeffekte", style = MaterialTheme.typography.titleSmall)
         Choices(listOf("An" to true, "Aus" to false), vm.sounds) {
             vm.sounds = it
@@ -280,7 +286,8 @@ private val RULES = mapOf(
         "klauen: Namen tippen, dann einen anderen Platz. Liegt der Spieler am Zug falsch und der Klauer richtig, " +
         "bekommt der Klauer die Karte. Für 3 Tokens gibt es die Karte ohne Raten. Punkte = Karten.",
     Mode.BUZZER to "Alle hören gleichzeitig. Wer den Song erkennt, drückt auf seinen Namen – die Musik stoppt, und er " +
-        "sagt Künstler, Titel und Jahr. Weiß er es doch nicht, ist er für diesen Song raus und die anderen dürfen wieder.",
+        "sagt Künstler, Titel und Jahr. Weiß er es doch nicht, kostet das 1 Punkt, er ist für diesen Song raus und die " +
+        "anderen dürfen wieder. Falsch geantwortet kostet ebenfalls 1 Punkt.",
     Mode.CHOICE to "Der Spieler am Zug tippt eine von 4 Antworten an. Richtig: 2 Punkte. Die falschen Antworten sind " +
         "andere Songs aus derselben Playlist.",
     Mode.DUEL to "Alle tippen gleichzeitig ein Jahr ein, verdeckt. Wer am nächsten dran ist, bekommt 1 Punkt, genau " +
@@ -297,6 +304,8 @@ private val RULES = mapOf(
     Mode.HIGHER to "Der Spieler am Zug sieht den vorherigen Song mit Jahr und tippt: Ist der neue Song älter oder neuer? " +
         "Richtig: 1 Punkt, gleiches Jahr zählt immer. Der erste Song wird mit einer offenen Startkarte verglichen. " +
         "Lange Serien lohnen sich wegen des Serien-Bonus.",
+    Mode.SURVIVAL to "Wie Höher/Tiefer, aber ihr spielt zusammen, reihum oder allein. Jeder richtige Tipp verlängert die " +
+        "Serie, der erste Fehler beendet sie. Abgelaufene Zeit zählt als Fehler. Die längste Serie bleibt als Rekord.",
 )
 
 // Gemischt: diese Modi kann jeder Spieler fuer sich waehlen, mit kurzem Namen fuer die Auswahl.
