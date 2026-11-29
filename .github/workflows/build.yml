@@ -18,7 +18,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      # Optional: base64 of the local ~/.android/debug.keystore, so the APK installs over local builds (see README).
+      # Base64 of the local ~/.android/debug.keystore (see README): every release is signed with the same key, so
+      # it installs over local builds and over the previous release (app store updates). Required on push to main.
       DEBUG_KEYSTORE: ${{ secrets.DEBUG_KEYSTORE }}
       # Optional: base64 of app/google-services.json. Without it the APK has no Gemini year lookup (see README).
       GOOGLE_SERVICES: ${{ secrets.GOOGLE_SERVICES }}
@@ -32,6 +33,13 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v6
+      # A release signed with a runner's random debug key could never be updated (other signature),
+      # so pushes to main need the secret; PR builds may run without it.
+      - name: Require the debug keystore for releases
+        if: github.event_name == 'push' && env.DEBUG_KEYSTORE == ''
+        run: |
+          echo "::error::Secret DEBUG_KEYSTORE is missing (see README), refusing to publish an APK nobody can update."
+          exit 1
       - name: Restore debug keystore
         if: env.DEBUG_KEYSTORE != ''
         run: mkdir -p ~/.android && echo "$DEBUG_KEYSTORE" | base64 -d > ~/.android/debug.keystore

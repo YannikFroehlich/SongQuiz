@@ -83,8 +83,10 @@ https://github.com/YannikFroehlich/SongQuiz/releases/latest/download/SongQuiz.ap
 Solange das Repository privat ist, klappt der Link nur mit GitHub-Login und Zugriff aufs Repository.
 Dieselbe APK liegt außerdem unter **Actions** beim letzten Lauf unter "Artifacts" (als ZIP).
 
-Damit diese APK sich über eine lokal gebaute installieren lässt (gleiche Signatur, Einstellungen bleiben),
-einmal den lokalen Debug-Schlüssel als Secret hinterlegen (PowerShell, mit installierter `gh`-CLI):
+Jede Release-APK muss mit demselben Schlüssel signiert sein, sonst lehnt Android Updates ab. Deshalb nutzt die CI
+den lokalen Debug-Schlüssel aus dem Secret `DEBUG_KEYSTORE`; ohne das Secret bricht der Release-Build ab. So lässt
+sich die APK auch über eine lokal gebaute installieren (gleiche Signatur, Einstellungen bleiben). Einmalig
+hinterlegen (PowerShell, mit installierter `gh`-CLI), und die Datei offline sichern, ohne sie gibt es keine Updates mehr:
 
 ```
 [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\.android\debug.keystore")) | gh secret set DEBUG_KEYSTORE
