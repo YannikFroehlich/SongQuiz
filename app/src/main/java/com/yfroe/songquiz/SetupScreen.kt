@@ -72,7 +72,7 @@ internal fun Setup(vm: GameViewModel) {
     ) {
         Vinyl(spinning = true, labelColor = Brand.Sun, modifier = Modifier.size(76.dp))
         Column {
-            WavyTitle("Song-Quiz", MaterialTheme.typography.displaySmall)
+            WavyTitle("YFSongQuiz", MaterialTheme.typography.displaySmall)
             Text("Das Musik-Partyspiel", color = Brand.Muted)
         }
     }
