@@ -1,4 +1,4 @@
-# Song-Quiz
+# YFSongQuiz
 
 Party-Spiel für ein Handy: Ein Song läuft (30-Sekunden-Hörprobe von Deezer), alle reichen das Handy
 herum. Für Teams einfach Teamnamen statt Spielernamen eintragen.

@@ -47,7 +47,7 @@ private fun resultText(vm: GameViewModel): String {
         .mapIndexed { k, i -> "${k + 1}. ${vm.name(i)}: ${vm.scores[i]} ${unit(vm, vm.scores[i])}" }
     val highlights = vm.game.highlights(vm::name).map { (label, text) -> "$label: $text" }
     val songs = vm.history.map { (if (it.year > 0) "${it.year}  " else "") + "${it.title} – ${it.artist}" }
-    return (listOf("🏆 Song-Quiz") + ranking +
+    return (listOf("🏆 YFSongQuiz") + ranking +
         (if (highlights.isEmpty()) emptyList() else listOf("") + highlights) +
         if (songs.isEmpty()) emptyList() else listOf("", "Gespielte Songs:") + songs)
         .joinToString("\n")
