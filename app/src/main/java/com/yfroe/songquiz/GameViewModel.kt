@@ -90,12 +90,18 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var screen by mutableStateOf(Screen.SETUP)
         private set
     val names = mutableStateListOf("", "", "", "")
-    // Frei waehlbares Party-Emoji pro Spieler (Index wie names, "" = Anfangsbuchstabe).
+    // Frei waehlbares Party-Emoji pro Spieler (Index wie names, "" = Anfangsbuchstabe) + gemerkt pro Spielername.
     val avatars = mutableStateListOf<String>()
+    private var knownAvatars = mutableMapOf<String, String>()
     fun avatar(i: Int) = avatars.getOrElse(i) { "" }
+    fun avatarForName(playerName: String) = knownAvatars[playerName.trim().lowercase()].orEmpty()
     fun setAvatar(i: Int, icon: String) {
         while (avatars.size <= i) avatars += ""
         avatars[i] = icon
+        val key = names.getOrNull(i)?.trim()?.lowercase().orEmpty()
+        if (key.isNotEmpty()) {
+            if (icon.isEmpty()) knownAvatars.remove(key) else knownAvatars[key] = icon
+        }
         sound(Sfx.Sound.STEP)
         saveSettings()
     }
@@ -238,6 +244,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var busy by mutableStateOf(false)
         private set
+    var addingPlayer by mutableStateOf(false)
+        private set
     var errorText by mutableStateOf<String?>(null)
         private set
 
@@ -301,6 +309,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
         val savedAvatars = JSONArray(settings.getString("avatars", "[]"))
         for (i in 0 until savedAvatars.length()) avatars += savedAvatars.getString(i)
+        val savedKnownAvatars = JSONObject(settings.getString("known_avatars", "{}")!!)
+        savedKnownAvatars.keys().forEach { k ->
+            savedKnownAvatars.optString(k).takeIf { it.isNotEmpty() }?.let { knownAvatars[k] = it }
+        }
         // "playlist": einzelne Playlist von vor dem Mischen
         chosen = (settings.getString("chosen", null)?.split(',')?.mapNotNull { it.toIntOrNull() } ?: listOf(settings.getInt("playlist", 0)))
             .filter { it in playlists.indices }.toSet().ifEmpty { setOf(0) }
@@ -356,9 +368,18 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun saveSettings() {
+        names.forEachIndexed { i, raw ->
+            val key = raw.trim().lowercase()
+            if (key.isNotEmpty()) {
+                val av = avatar(i)
+                if (av.isNotEmpty()) knownAvatars[key] = av
+            }
+        }
+        val knownJson = JSONObject().apply { knownAvatars.forEach { (k, v) -> put(k, v) } }
         settings.edit()
             .putString("names", JSONArray(names.toList()).toString())
             .putString("avatars", JSONArray(avatars.toList()).toString())
+            .putString("known_avatars", knownJson.toString())
             .putString("chosen", chosen.joinToString(","))
             .putInt("target", target)
             .putInt("max_rounds", maxRounds)
@@ -866,6 +887,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         val oldRound = round
         val oldStats = stats
         val oldRecord = record
+        val oldNewRecord = newRecord
         return {
             job?.cancel()
             timer?.cancel()
@@ -877,6 +899,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             intro = 0 // falls der naechste Song gerade im 3-2-1 war
             saveStats(oldStats) // auch die Siege, falls das Werten das Spiel beendet hatte
             saveRecord(oldRecord)
+            newRecord = oldNewRecord
             undo = null
             errorText = null
             saveGame()
@@ -930,19 +953,29 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // Spieler kommt mitten im Spiel dazu, hinten in der Reihenfolge. Hitster: mit Startkarte und 2 Tokens.
-    // Eigener Job, damit der laufende Song weitergeht.
+    // Eigener Job + Sperre gegen Doppelklicks waehrend die Startkarte geladen wird.
     fun addPlayer(name: String) {
-        if (names.size >= 8) return
+        if (names.size >= 8 || addingPlayer) return
+        addingPlayer = true
         viewModelScope.launch {
             try {
                 val start = if (hitster) listOf(startCard()) else emptyList()
-                names += name.trim()
+                if (names.size >= 8) return@launch
+                val trimmed = name.trim()
+                names += trimmed
+                val remembered = avatarForName(trimmed)
+                if (remembered.isNotEmpty()) {
+                    while (avatars.size < names.size) avatars += ""
+                    avatars[names.lastIndex] = remembered
+                }
                 game = game.withPlayer(start, if (hitster) 2 else 0)
                 playersChanged()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 errorText = errorMessage(e)
+            } finally {
+                addingPlayer = false
             }
         }
     }
@@ -979,10 +1012,19 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteStats(name: String) = saveStats(stats - name)
 
-    // Name aus der Statistik uebernehmen: ins erste leere Feld, sonst als neuer Spieler (hoechstens 8).
+    // Name aus der Statistik uebernehmen: ins erste leere Feld, sonst als neuer Spieler (hoechstens 8), samt gemerktem Avatar.
     fun addKnown(name: String) {
         val i = names.indexOfFirst { it.isBlank() }
-        if (i >= 0) names[i] = name else if (names.size < 8) names += name
+        val slot = when {
+            i >= 0 -> i.also { names[it] = name }
+            names.size < 8 -> names.size.also { names += name }
+            else -> return
+        }
+        val remembered = avatarForName(name)
+        if (remembered.isNotEmpty() || avatar(slot).isNotEmpty()) {
+            while (avatars.size <= slot) avatars += ""
+            avatars[slot] = remembered
+        }
     }
 
     private val sfx = Sfx()

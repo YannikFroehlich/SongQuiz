@@ -174,21 +174,21 @@ internal fun Setup(vm: GameViewModel) {
             style = MaterialTheme.typography.bodySmall,
             color = Brand.Muted,
         )
-        FlowRow(
-            maxItemsInEachRow = 2,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            vm.playlists.forEachIndexed { i, (label, _) ->
-                PlaylistTile(
-                    label = label,
-                    custom = i >= PLAYLISTS.size,
-                    selected = i in vm.chosen,
-                    colors = tileGradient(i),
-                    modifier = Modifier.weight(1f),
-                    onSelect = { vm.togglePlaylist(i) },
-                    onRemove = { vm.removePlaylist(i) },
-                )
+        vm.playlists.indices.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                pair.forEach { i ->
+                    val (label, _) = vm.playlists[i]
+                    PlaylistTile(
+                        label = label,
+                        custom = i >= PLAYLISTS.size,
+                        selected = i in vm.chosen,
+                        colors = tileGradient(i),
+                        modifier = Modifier.weight(1f),
+                        onSelect = { vm.togglePlaylist(i) },
+                        onRemove = { vm.removePlaylist(i) },
+                    )
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
         // Feld leert sich, sobald die Playlist dazukam; bei einem Fehler bleibt der Text zum Korrigieren stehen.

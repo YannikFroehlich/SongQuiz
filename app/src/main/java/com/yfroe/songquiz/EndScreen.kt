@@ -44,17 +44,21 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-// Rangliste, Auszeichnungen und Songliste als Text zum Teilen, z.B. in die WhatsApp-Gruppe.
+// Rangliste (mit echtem Gleichstands-Platz), Auszeichnungen und Songliste als Text zum Teilen.
 private fun resultText(vm: GameViewModel): String {
+    val ranks = ranksOf(vm.scores)
     val ranking = vm.scores.indices.sortedByDescending { vm.scores[it] }
-        .mapIndexed { k, i -> "${k + 1}. ${vm.name(i)}: ${vm.scores[i]} ${unit(vm, vm.scores[i])}" }
+        .map { i -> "${ranks[i]}. ${vm.name(i)}: ${vm.scores[i]} ${unit(vm, vm.scores[i])}" }
     val awards = vm.game.awards(vm::name).map { "${it.emoji} ${it.title}: ${it.winner} (${it.detail})" }
     val highlights = vm.game.highlights(vm::name).map { (label, text) -> "$label: $text" }
     val songs = vm.history.map { (if (it.year > 0) "${it.year}  " else "") + "${it.title} – ${it.artist}" }
@@ -70,6 +74,7 @@ private fun resultText(vm: GameViewModel): String {
 @Composable
 internal fun End(vm: GameViewModel) {
     val order = vm.scores.indices.sortedByDescending { vm.scores[it] }
+    val ranks = ranksOf(vm.scores)
 
     // Pokal wippt und strahlt.
     val bounce = rememberInfiniteTransition(label = "trophy")
@@ -94,7 +99,7 @@ internal fun End(vm: GameViewModel) {
         style = MaterialTheme.typography.headlineLarge.copy(brush = Brush.linearGradient(listOf(Brand.Sun, Brand.Coral))),
         textAlign = TextAlign.Center,
     )
-    Podium(order.take(3), vm)
+    Podium(order.take(3), ranks, vm)
     PaneBreak()
     order.drop(3).forEachIndexed { k, i ->
         Row(
@@ -107,9 +112,9 @@ internal fun End(vm: GameViewModel) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("${k + 4}.", color = Brand.Muted, fontWeight = FontWeight.Bold)
+            Text("${ranks[i]}.", color = Brand.Muted, fontWeight = FontWeight.Bold)
             Avatar(initial(vm, i), playerColor(i), 32.dp)
-            Text(vm.name(i), Modifier.weight(1f))
+            Text(vm.name(i), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${vm.scores[i]} ${unit(vm, vm.scores[i])}", color = Brand.Muted)
         }
     }
@@ -167,14 +172,15 @@ internal fun End(vm: GameViewModel) {
     }
 }
 
-// Siegertreppchen: 2. links, 1. in der Mitte (mit schwebender Krone), 3. rechts; die Saeulen wachsen nacheinander.
+// Siegertreppchen: 2. links, 1. in der Mitte (mit schwebender Krone), 3. rechts; bei Gleichstand teilen sich Spieler Rang & Medaille.
 @Composable
-private fun Podium(top: List<Int>, vm: GameViewModel) {
+private fun Podium(top: List<Int>, ranks: List<Int>, vm: GameViewModel) {
     val slots = listOfNotNull(
         top.getOrNull(1)?.let { it to 2 },
         top.getOrNull(0)?.let { it to 1 },
         top.getOrNull(2)?.let { it to 3 },
     )
+    val draw = isDraw(vm.scores)
     val crownBob = rememberInfiniteTransition(label = "crown")
         .animateFloat(-4f, 4f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "crown")
     val medals = mapOf(1 to "🥇", 2 to "🥈", 3 to "🥉")
@@ -183,13 +189,15 @@ private fun Podium(top: List<Int>, vm: GameViewModel) {
         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.Bottom,
     ) {
-        slots.forEach { (player, place) ->
+        slots.forEach { (player, slotOrder) ->
+            val rank = ranks[player]
+            val isFirst = rank == 1 && !draw
             val color = playerColor(player)
             val grow = remember { Animatable(0f) }
             LaunchedEffect(Unit) {
-                delay(250L * (3 - place) + 200)
+                delay(250L * (3 - slotOrder) + 200)
                 grow.animateTo(
-                    when (place) {
+                    when (rank) {
                         1 -> 1f
                         2 -> 0.7f
                         else -> 0.48f
@@ -202,14 +210,14 @@ private fun Podium(top: List<Int>, vm: GameViewModel) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (place == 1) {
+                if (isFirst) {
                     Text(
                         "👑",
                         Modifier.graphicsLayer { translationY = crownBob.value * density },
                         fontSize = 24.sp,
                     )
                 }
-                Avatar(initial(vm, player), color, if (place == 1) 62.dp else 46.dp, ring = place == 1)
+                Avatar(initial(vm, player), color, if (rank == 1) 62.dp else 46.dp, ring = isFirst)
                 Text(vm.name(player), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${vm.scores[player]} ${unit(vm, vm.scores[player])}", style = MaterialTheme.typography.bodySmall, color = Brand.Muted)
                 Box(
@@ -222,7 +230,7 @@ private fun Podium(top: List<Int>, vm: GameViewModel) {
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     Text(
-                        medals[place] ?: "$place",
+                        medals[rank] ?: "$rank",
                         Modifier.padding(top = 8.dp),
                         fontSize = 26.sp,
                     )
@@ -275,27 +283,34 @@ private fun ScoreRaceChart(vm: GameViewModel) {
     val minVal = minOf(0, allValues.minOrNull() ?: 0)
     val maxVal = maxOf(minVal + 1, allValues.maxOrNull() ?: 1)
     val span = (maxVal - minVal).toFloat()
+    val measurer = rememberTextMeasurer()
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Canvas(Modifier.fillMaxWidth().height(170.dp)) {
-            val padX = 12.dp.toPx()
+            val padLeft = 12.dp.toPx()
+            val padRight = 34.dp.toPx()
             val padY = 14.dp.toPx()
-            val w = (size.width - 2 * padX).coerceAtLeast(1f)
+            val w = (size.width - padLeft - padRight).coerceAtLeast(1f)
             val h = (size.height - 2 * padY).coerceAtLeast(1f)
-            fun xOf(step: Int) = padX + w * (step / (steps.lastIndex).toFloat().coerceAtLeast(1f))
+            fun xOf(step: Int) = padLeft + w * (step / (steps.lastIndex).toFloat().coerceAtLeast(1f))
             fun yOf(score: Int) = padY + h * (1f - (score - minVal) / span)
 
-            // Dezente Hilfslinien (unten, Mitte, oben + Nulllinie falls jemand ins Minus gerutscht ist)
+            // Dezente Hilfslinien (unten, Mitte, oben + Nulllinie falls jemand ins Minus gerutscht ist) + Achsenwerte rechts
             listOf(0f, 0.5f, 1f).forEach { f ->
                 val y = padY + h * f
-                drawLine(Brand.Line.copy(alpha = 0.45f), Offset(padX, y), Offset(size.width - padX, y), 1.dp.toPx())
+                drawLine(Brand.Line.copy(alpha = 0.45f), Offset(padLeft, y), Offset(padLeft + w, y), 1.dp.toPx())
             }
             if (minVal < 0) {
                 val zeroY = yOf(0)
-                drawLine(Color.White.copy(alpha = 0.25f), Offset(padX, zeroY), Offset(size.width - padX, zeroY), 1.5.dp.toPx())
+                drawLine(Color.White.copy(alpha = 0.25f), Offset(padLeft, zeroY), Offset(padLeft + w, zeroY), 1.5.dp.toPx())
             }
+            val labelStyle = TextStyle(fontSize = 11.sp, color = Brand.Muted)
+            val topLabel = measurer.measure("$maxVal", labelStyle)
+            val bottomLabel = measurer.measure("$minVal", labelStyle)
+            drawText(topLabel, topLeft = Offset(padLeft + w + 8.dp.toPx(), padY - topLabel.size.height / 2f))
+            drawText(bottomLabel, topLeft = Offset(padLeft + w + 8.dp.toPx(), padY + h - bottomLabel.size.height / 2f))
 
-            clipRect(right = padX + w * reveal.value + 6.dp.toPx()) {
+            clipRect(right = padLeft + w * reveal.value + 6.dp.toPx()) {
                 vm.scores.indices.forEach { p ->
                     val color = playerColor(p)
                     val path = Path()

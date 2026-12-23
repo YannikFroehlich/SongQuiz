@@ -367,5 +367,17 @@ class GameTest {
         assertEquals("P0" to "+6 Punkte mit einem Song", titles["Abräumer"])
 
         assertEquals(Triple(hitster, listOf(1L, 2L), 1), gameOf(gameJson(hitster, listOf(1L, 2L), 1)))
+
+        // Gleichstand: echte geteilte Plaetze und alle Co-Gewinner in den Auszeichnungen.
+        assertEquals(listOf(1, 1, 3, 4), ranksOf(listOf(10, 10, 7, 2)))
+        val tiedAwards = Game(
+            scores = listOf(8, 8),
+            bestStreaks = listOf(3, 3),
+            exactYears = listOf(2, 2),
+            answers = listOf(0 to 6, 1 to 6),
+        ).awards { "P$it" }.associate { it.title to it.winner }
+        assertEquals("P0 & P1", tiedAwards["Heißgelaufen"])
+        assertEquals("P0 & P1", tiedAwards["Zeitmaschinist"])
+        assertEquals("P0 & P1", tiedAwards["Abräumer"])
     }
 }

@@ -89,7 +89,10 @@ internal fun Reveal(vm: GameViewModel) {
     }
     PaneBreak()
     Column(
-        Modifier.fillMaxWidth().enter(4),
+        Modifier
+            .fillMaxWidth()
+            .then(if (isLandscape()) Modifier.padding(top = 32.dp) else Modifier)
+            .enter(4),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -117,9 +120,9 @@ private fun FlipCover(song: Song, vm: GameViewModel, color: Color) {
         delay(150)
         flip.animateTo(180f, tween(800, easing = FastOutSlowInEasing))
     }
-    val sleeveSize = if (isLandscape()) 180.dp else 232.dp
+    val sleeveSize = if (isLandscape()) 168.dp else 216.dp
     val peek by animateFloatAsState(
-        if (flip.value >= 170f && vm.playing) 0.25f else 0f,
+        if (flip.value >= 170f && vm.playing) 0.22f else 0f,
         spring(dampingRatio = 0.6f, stiffness = 85f),
         label = "vinylPeek",
     )
@@ -152,9 +155,10 @@ private fun FlipCover(song: Song, vm: GameViewModel, color: Color) {
                     Modifier
                         .fillMaxSize()
                         .graphicsLayer { rotationY = 180f }
-                        .shadow(28.dp, shape, ambientColor = color, spotColor = color)
+                        .shadow(24.dp, shape, ambientColor = color, spotColor = color)
                         .clip(shape)
-                        .background(Brand.PanelHigh),
+                        .background(Brand.PanelHigh)
+                        .clickable(onClickLabel = "Nochmal hören", onClick = vm::replay),
                     contentAlignment = Alignment.Center,
                 ) {
                     val cover = vm.cover
@@ -468,7 +472,13 @@ private fun YearVerdict(vm: GameViewModel, right: Boolean?, rightText: String, w
     LaunchedEffect(right) {
         if (right != null) {
             haptic.performHapticFeedback(if (right) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
-            vm.sound(if (right) Sfx.Sound.RIGHT else Sfx.Sound.WRONG)
+            vm.sound(
+                when {
+                    right && vm.canRisk && vm.risk -> Sfx.Sound.BONUS
+                    right -> Sfx.Sound.RIGHT
+                    else -> Sfx.Sound.WRONG
+                },
+            )
         }
     }
     AnimatedContent(

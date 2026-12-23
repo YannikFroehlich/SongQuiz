@@ -24,6 +24,7 @@ val PLAYLISTS = listOf(
     "2020er" to listOf(13693477641L),
     // "Deutschland, deine Hits" 80er bis 10er
     "Deutsch" to listOf(10457025082L, 10453961322L, 10396822102L, 10396828062L),
+    "Party" to listOf(2097558104L),
     "Rock" to listOf(1306931615L),
     "Schlager" to listOf(8699026122L),
 )
@@ -269,23 +270,32 @@ data class Game(
         return out
     }
 
-    // Party-Auszeichnungen fuer den Siegerbildschirm.
+    // Party-Auszeichnungen fuer den Siegerbildschirm. Bei Gleichstand an der Spitze werden alle Gewinner genannt.
     fun awards(name: (Int) -> String): List<Award> {
         val out = mutableListOf<Award>()
-        bestStreaks.withIndex().filter { it.value >= 2 }.maxByOrNull { it.value }?.let {
-            out += Award("🔥", "Heißgelaufen", name(it.index), "${it.value} Songs in Folge gepunktet")
+        fun topPlayers(values: List<Int>, min: Int): Pair<String, Int>? {
+            val best = values.maxOrNull() ?: return null
+            if (best < min) return null
+            val winners = values.indices.filter { values[it] == best }.joinToString(" & ") { name(it) }
+            return winners to best
         }
-        exactYears.withIndex().filter { it.value > 0 }.maxByOrNull { it.value }?.let {
-            out += Award("🎯", "Zeitmaschinist", name(it.index), "${it.value}× das exakte Jahr getroffen")
+        topPlayers(bestStreaks, min = 2)?.let { (who, n) ->
+            out += Award("🔥", "Heißgelaufen", who, "$n Songs in Folge gepunktet")
         }
-        riskWins.withIndex().filter { it.value > 0 }.maxByOrNull { it.value }?.let {
-            out += Award("🎲", "Zockerkönig", name(it.index), "${it.value}× mit Risiko verdoppelt")
+        topPlayers(exactYears, min = 1)?.let { (who, n) ->
+            out += Award("🎯", "Zeitmaschinist", who, "${n}× das exakte Jahr getroffen")
         }
-        steals.withIndex().filter { it.value > 0 }.maxByOrNull { it.value }?.let {
-            out += Award("🕵️", "Meisterdieb", name(it.index), "${it.value}× eine Karte geklaut")
+        topPlayers(riskWins, min = 1)?.let { (who, n) ->
+            out += Award("🎲", "Zockerkönig", who, "${n}× mit Risiko verdoppelt")
         }
-        answers.withIndex().filter { it.value.first >= 0 && it.value.second >= 4 }.maxByOrNull { it.value.second }?.let {
-            out += Award("⚡", "Abräumer", name(it.value.first), "+${it.value.second} Punkte mit einem Song")
+        topPlayers(steals, min = 1)?.let { (who, n) ->
+            out += Award("🕵️", "Meisterdieb", who, "${n}× eine Karte geklaut")
+        }
+        val bestSingle = answers.filter { it.first >= 0 }.maxOfOrNull { it.second } ?: 0
+        if (bestSingle >= 4) {
+            val winners = answers.filter { it.first >= 0 && it.second == bestSingle }
+                .map { it.first }.distinct().joinToString(" & ") { name(it) }
+            out += Award("⚡", "Abräumer", winners, "+$bestSingle Punkte mit einem Song")
         }
         return out
     }
@@ -350,6 +360,9 @@ fun Map<String, Stats>.withSong(name: String, year: Int, hit: Boolean): Map<Stri
 
 // Alle gleich viele Punkte, z.B. Abbruch bei 0:0. Allein spielen ist nie unentschieden.
 fun isDraw(scores: List<Int>) = scores.size > 1 && scores.distinct().size == 1
+
+// Platzierung ab 1 pro Spieler: Bei Gleichstand teilen sich Spieler denselben Platz (z.B. 10, 10, 7 -> 1, 1, 3).
+fun ranksOf(scores: List<Int>) = scores.map { s -> scores.count { it > s } + 1 }
 
 // Spielende: jeder Benannte hat ein Spiel mehr, alle mit der hoechsten Punktzahl einen Sieg (ausser bei Unentschieden).
 // Ohne Namen ("Spieler 1") zaehlt nichts, sonst landen verschiedene Leute im selben Eintrag.

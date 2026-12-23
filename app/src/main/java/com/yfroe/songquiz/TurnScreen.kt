@@ -100,6 +100,9 @@ internal fun Turn(vm: GameViewModel) {
     val timed = vm.countdown > 0 && live
     val warn = timed && vm.remaining <= 5
 
+    val landscape = isLandscape()
+    // Platz oben rechts fuer den runden "✕"-Beenden-Knopf lassen (Hochformat links oben, Querformat rechte Spalte).
+    val topHeaderClearance = if (landscape) Modifier else Modifier.padding(end = 48.dp)
     if (who != null) {
         // Gemischt: dazu der Modus des Spielers, damit klar ist, wie gespielt wird.
         val label = when {
@@ -107,11 +110,11 @@ internal fun Turn(vm: GameViewModel) {
             vm.mode == Mode.MIXED -> "AM ZUG · " + PLAYER_MODES.first { it.second == vm.playMode }.first.uppercase()
             else -> "AM ZUG"
         }
-        PlayerHeader(initial(vm, who), vm.name(who), color, Modifier.enter(0), label)
+        PlayerHeader(initial(vm, who), vm.name(who), color, topHeaderClearance.enter(0), label)
     } else {
         Text(
             if (vm.duel) "Alle schätzen!" else "Wer weiß es?",
-            Modifier.enter(0),
+            Modifier.fillMaxWidth().then(topHeaderClearance).enter(0),
             style = MaterialTheme.typography.headlineLarge,
             color = color,
         )
@@ -144,6 +147,7 @@ internal fun Turn(vm: GameViewModel) {
                 progress = if (timed) vm.remaining / vm.countdown.toFloat() else null,
                 warn = warn,
                 hot = vm.bonus || vm.risk,
+                visualizer = true,
                 tonearm = true,
                 onClick = if (live && !vm.buzzer && !vm.pixel) vm::replay else null,
             )
@@ -190,13 +194,17 @@ internal fun Turn(vm: GameViewModel) {
 
     PaneBreak()
     Row(
-        Modifier.enter(2),
+        Modifier
+            .fillMaxWidth()
+            .then(if (landscape) Modifier.padding(end = 48.dp) else Modifier)
+            .enter(2),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Equalizer(vm.playing, color)
         Text(
             when {
+                vm.song == null && vm.errorText != null -> "Laden fehlgeschlagen – tippe auf „Anderer Song“"
                 vm.song == null -> "Song wird geladen…"
                 vm.intro > 0 && vm.bonus -> "Bonusrunde – doppelte Punkte!"
                 vm.intro > 0 -> "Gleich geht's los…"
@@ -222,59 +230,60 @@ internal fun Turn(vm: GameViewModel) {
 
     if (vm.buzzer && who == null) {
         val haptic = LocalHapticFeedback.current
-        FlowRow(
-            Modifier.fillMaxWidth().enter(3),
-            maxItemsInEachRow = 2,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            vm.scores.indices.forEach { i ->
-                // Wer es bei diesem Song schon nicht wusste, ist ausgegraut.
-                val isOut = i in vm.out
-                val pColor = playerColor(i)
-                val interaction = remember { MutableInteractionSource() }
-                val shape = RoundedCornerShape(24.dp)
-                Row(
-                    Modifier
-                        .weight(1f)
-                        .height(82.dp)
-                        .pressScale(interaction)
-                        .graphicsLayer { alpha = if (isOut) 0.25f else 1f }
-                        .then(if (!isOut && live) Modifier.shadow(14.dp, shape, ambientColor = pColor, spotColor = pColor) else Modifier)
-                        .clip(shape)
-                        .background(Brush.verticalGradient(listOf(pColor, pColor.copy(alpha = 0.72f))))
-                        .background(Gloss)
-                        .border(2.dp, Color.White.copy(alpha = if (isOut) 0.1f else 0.45f), shape)
-                        .clickable(interaction, ripple(color = Color.White), enabled = live && !isOut, role = Role.Button) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            vm.buzz(i)
+        Column(Modifier.fillMaxWidth().enter(3), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Immer 2 pro Reihe; ein einzelner letzter Buzzer sitzt mittig mit exakt derselben Breite, damit es fair bleibt.
+            vm.scores.indices.chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (pair.size == 1) Spacer(Modifier.weight(0.5f))
+                    pair.forEach { i ->
+                        val isOut = i in vm.out
+                        val pColor = playerColor(i)
+                        val interaction = remember { MutableInteractionSource() }
+                        val shape = RoundedCornerShape(24.dp)
+                        Row(
+                            Modifier
+                                .weight(1f)
+                                .height(82.dp)
+                                .pressScale(interaction)
+                                .graphicsLayer { alpha = if (isOut) 0.25f else 1f }
+                                .then(if (!isOut && live) Modifier.shadow(14.dp, shape, ambientColor = pColor, spotColor = pColor) else Modifier)
+                                .clip(shape)
+                                .background(Brush.verticalGradient(listOf(pColor, pColor.copy(alpha = 0.72f))))
+                                .background(Gloss)
+                                .border(2.dp, Color.White.copy(alpha = if (isOut) 0.1f else 0.45f), shape)
+                                .clickable(interaction, ripple(color = Color.White), enabled = live && !isOut, role = Role.Button) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    vm.buzz(i)
+                                }
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
+                                Modifier.size(40.dp).clip(CircleShape).background(Brand.Night.copy(alpha = 0.22f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                val av = initial(vm, i)
+                                val emoji = av.any { it.code > 255 }
+                                Text(
+                                    if (isOut) "✗" else av,
+                                    color = if (!isOut && emoji) Color.Unspecified else Brand.Night,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = if (emoji) 20.sp else 17.sp,
+                                )
+                            }
+                            Text(
+                                vm.name(i),
+                                Modifier.weight(1f),
+                                color = Brand.Night,
+                                fontWeight = FontWeight.Black,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
-                        .padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Box(
-                        Modifier.size(40.dp).clip(CircleShape).background(Brand.Night.copy(alpha = 0.22f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val av = initial(vm, i)
-                        val emoji = av.any { it.code > 255 }
-                        Text(
-                            if (isOut) "✗" else av,
-                            color = if (!isOut && emoji) Color.Unspecified else Brand.Night,
-                            fontWeight = FontWeight.Black,
-                            fontSize = if (emoji) 20.sp else 17.sp,
-                        )
                     }
-                    Text(
-                        vm.name(i),
-                        Modifier.weight(1f),
-                        color = Brand.Night,
-                        fontWeight = FontWeight.Black,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (pair.size == 1) Spacer(Modifier.weight(0.5f))
                 }
             }
         }
@@ -380,16 +389,7 @@ internal fun Turn(vm: GameViewModel) {
             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = color, unfocusedBorderColor = Brand.Line),
         )
     }
-    // Hoeher/Tiefer: Die beiden Tipp-Knoepfe loesen auf.
-    if (!vm.higher) {
-        BigButton(
-            if (vm.anyChoice) "Weiß nicht – auflösen" else "Auflösen",
-            vm::reveal,
-            Modifier.enter(3),
-            enabled = live && (cards.isEmpty() || vm.slot != null),
-        )
-    }
-    // Intro und Cover: visuelle 4-Stufen-Leiste zeigt Fortschritt und verbleibende Punkte auf einen Blick.
+    // Intro und Cover: 4-Stufen-Leiste und "Laenger hoeren / Schaerfer" direkt vor dem Aufloesen-Knopf.
     if (vm.stepped) {
         StageTrack(vm, color, Modifier.enter(3))
         if (vm.step < vm.stages.lastIndex) {
@@ -402,59 +402,11 @@ internal fun Turn(vm: GameViewModel) {
             )
         }
     }
-    Row(Modifier.enter(4), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (vm.buzzed) {
-            SoftButton("✗  Weiß nicht · −1", vm::pass, Modifier.weight(1f))
-        } else if (!vm.pixel) { // Cover-Modus: Musik erst beim Aufloesen
-            SoftButton("↺  Nochmal hören", vm::replay, Modifier.weight(1f), enabled = live)
-        }
-        SoftButton(vm.skipsLeft?.let { "Anderer Song · $it" } ?: "Anderer Song  ›", vm::skip, Modifier.weight(1f), enabled = vm.skipsLeft != 0)
-    }
-    if (vm.hitster && cards.isNotEmpty() && vm.tokens[vm.turn] >= 3) {
-        SoftButton("Karte kaufen · 3 Token", vm::buyCard, Modifier.fillMaxWidth().enter(4), enabled = live && vm.year != null)
-    }
-    val song = vm.song
-    if (vm.playMode == Mode.CLASSIC && song != null && live) {
-        if (vm.hint) {
-            Text(
-                hintFor(song.artist) + "\n" + hintFor(song.title),
-                Modifier.enter(4),
-                color = Brand.Sun,
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-            )
-        } else {
-            SoftButton("💡  Tipp: Anfangsbuchstaben (−1 Punkt)", { vm.hint = true }, Modifier.fillMaxWidth().enter(4))
-        }
-    }
 
+    // Hitster: Zeitleiste und Klauen direkt vor dem Aufloesen-Knopf, damit man nach dem Einordnen nicht hochscrollen muss.
     if (cards.isNotEmpty()) {
-        // Klauen wie im Original: nachdem der Spieler am Zug gelegt hat, Namen tippen und dann einen anderen Platz.
         var challenger by remember(vm.song) { mutableStateOf<Int?>(null) }
-        val candidates = vm.scores.indices.filter { it != vm.turn && vm.tokens[it] > 0 }
-        if (vm.slot != null && candidates.isNotEmpty()) {
-            Section("Klauen · 1 Token", Modifier.enter(5)) {
-                Text(
-                    challenger?.let { "${vm.name(it)}: Platz in der Zeitleiste antippen" }
-                        ?: "Gehört der Song woanders hin? Namen tippen, dann den Platz. Kostet auch bei falschem Platz.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Brand.Muted,
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    candidates.forEach { i ->
-                        ToggleChip(vm.name(i), challenger == i || i in vm.challenges, playerColor(i)) {
-                            when {
-                                challenger == i -> challenger = null
-                                i in vm.challenges -> vm.challenges -= i
-                                else -> challenger = i
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        Section("Zeitleiste von ${vm.name(vm.turn)} · 🪙 ${vm.tokens[vm.turn]}", Modifier.enter(5)) {
+        Section("Zeitleiste von ${vm.name(vm.turn)} · 🪙 ${vm.tokens[vm.turn]}", Modifier.enter(3)) {
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -484,6 +436,64 @@ internal fun Turn(vm: GameViewModel) {
                 }
             }
         }
+        val candidates = vm.scores.indices.filter { it != vm.turn && vm.tokens[it] > 0 }
+        if (vm.slot != null && candidates.isNotEmpty()) {
+            Section("Klauen · 1 Token", Modifier.enter(3)) {
+                Text(
+                    challenger?.let { "${vm.name(it)}: Platz in der Zeitleiste oben antippen" }
+                        ?: "Gehört der Song woanders hin? Namen tippen, dann oben den Platz. Kostet auch bei falschem Platz.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Brand.Muted,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    candidates.forEach { i ->
+                        ToggleChip(vm.name(i), challenger == i || i in vm.challenges, playerColor(i)) {
+                            when {
+                                challenger == i -> challenger = null
+                                i in vm.challenges -> vm.challenges -= i
+                                else -> challenger = i
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Hoeher/Tiefer: Die beiden Tipp-Knoepfe loesen auf.
+    if (!vm.higher) {
+        BigButton(
+            if (vm.anyChoice) "Weiß nicht – auflösen" else "Auflösen",
+            vm::reveal,
+            Modifier.enter(3),
+            enabled = live && (cards.isEmpty() || vm.slot != null),
+        )
+    }
+    Row(Modifier.enter(4), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (vm.buzzed) {
+            SoftButton("✗  Weiß nicht · −1", vm::pass, Modifier.weight(1f))
+        } else if (!vm.pixel) { // Cover-Modus: Musik erst beim Aufloesen
+            SoftButton("↺  Nochmal hören", vm::replay, Modifier.weight(1f), enabled = live)
+        }
+        SoftButton(vm.skipsLeft?.let { "Anderer Song · $it" } ?: "Anderer Song  ›", vm::skip, Modifier.weight(1f), enabled = vm.skipsLeft != 0)
+    }
+    if (vm.hitster && cards.isNotEmpty() && vm.tokens[vm.turn] >= 3) {
+        SoftButton("Karte kaufen · 3 Token", vm::buyCard, Modifier.fillMaxWidth().enter(4), enabled = live && vm.year != null)
+    }
+    val song = vm.song
+    if (vm.playMode == Mode.CLASSIC && song != null && live) {
+        if (vm.hint) {
+            Text(
+                hintFor(song.artist) + "\n" + hintFor(song.title),
+                Modifier.enter(4),
+                color = Brand.Sun,
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+            )
+        } else {
+            SoftButton("💡  Tipp: Anfangsbuchstaben (−1 Punkt)", { vm.hint = true }, Modifier.fillMaxWidth().enter(4))
+        }
     }
     Scoreboard(vm, Modifier.enter(6))
     // Nur beim Raten: Geht der Antwortende, kommt sowieso ein neuer Song. Solange der Dialog offen ist, steht alles.
@@ -502,37 +512,49 @@ private fun PlayersDialog(vm: GameViewModel, onClose: () -> Unit) {
         onDismissRequest = onClose,
         title = { Text("Spieler") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 vm.names.indices.forEach { i ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Avatar(initial(vm, i), playerColor(i), 32.dp)
-                        Text(vm.name(i), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (vm.names.size > 1) {
-                            TextButton({
-                                if (removing == i) {
-                                    removing = null
-                                    vm.removePlayer(i)
-                                } else {
-                                    removing = i
-                                }
-                            }) { Text(if (removing == i) "Sicher?" else "Raus", color = if (removing == i) Brand.Wrong else Brand.Muted) }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Avatar(initial(vm, i), playerColor(i), 32.dp)
+                            Text(vm.name(i), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (vm.names.size > 1) {
+                                TextButton({
+                                    if (removing == i) {
+                                        removing = null
+                                        vm.removePlayer(i)
+                                    } else {
+                                        removing = i
+                                    }
+                                }) { Text(if (removing == i) "Sicher?" else "Raus", color = if (removing == i) Brand.Wrong else Brand.Muted) }
+                            }
+                        }
+                        if (vm.mode == Mode.MIXED) {
+                            Choices(PLAYER_MODES, vm.playerMode(i)) { vm.setPlayerMode(i, it) }
                         }
                     }
                 }
                 if (vm.names.size < 8) {
                     val add = {
-                        vm.addPlayer(name)
-                        name = ""
+                        if (!vm.addingPlayer) {
+                            vm.addPlayer(name)
+                            name = ""
+                        }
                     }
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
                         placeholder = { Text("Neuer Spieler") },
                         singleLine = true,
+                        enabled = !vm.addingPlayer,
                         shape = RoundedCornerShape(18.dp),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { add() }),
-                        trailingIcon = { TextButton(add) { Text("Dazu") } },
+                        trailingIcon = {
+                            TextButton(add, enabled = !vm.addingPlayer) {
+                                Text(if (vm.addingPlayer) "…" else "Dazu")
+                            }
+                        },
                     )
                 }
             }
@@ -693,13 +715,16 @@ private fun SlotButton(label: String, selected: Boolean, color: Color, onClick: 
                     )
                 }
             }
-            .selectable(selected, role = Role.RadioButton, onClick = onClick),
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             if (selected) "▼  Hier einordnen · $label" else "+  $label",
             color = if (selected) Brand.Night else Brand.Muted,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

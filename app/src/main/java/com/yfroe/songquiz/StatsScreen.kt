@@ -54,7 +54,8 @@ internal fun StatsScreen(vm: GameViewModel) {
             )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Avatar(name.trim().take(1).uppercase().ifEmpty { "?" }, color, 34.dp, ring = idx == 0 && s.wins > 0)
+                    val badge = vm.avatarForName(name).ifEmpty { name.trim().take(1).uppercase().ifEmpty { "?" } }
+                    Avatar(badge, color, 34.dp, ring = idx == 0 && s.wins > 0)
                     Column(Modifier.weight(1f)) {
                         Text(
                             (if (idx == 0 && s.wins > 0) "👑 " else "") + name,

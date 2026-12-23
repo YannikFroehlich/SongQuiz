@@ -81,6 +81,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -284,6 +285,7 @@ fun Vinyl(
     progress: Float? = null,
     warn: Boolean = false,
     hot: Boolean = false,
+    visualizer: Boolean = false,
     label: String = "?",
     tonearm: Boolean = false,
     onClick: (() -> Unit)? = null,
@@ -320,6 +322,12 @@ fun Vinyl(
     val halo by animateFloatAsState(if (spinning) 1f else 0f, tween(500), label = "halo")
     val measurer = rememberTextMeasurer()
     val interaction = remember { MutableInteractionSource() }
+    // Platz um die Platte: fuer den Countdown-Ring oder das 36-Balken-Spektrum, damit nichts aus der Box ragt.
+    val inset = when {
+        progress != null -> 24.dp
+        visualizer -> 18.dp
+        else -> 0.dp
+    }
     Box(
         modifier
             .aspectRatio(1f)
@@ -338,35 +346,39 @@ fun Vinyl(
                         hot -> Brand.Sun
                         else -> labelColor
                     }
-                    val r = size.minDimension * 0.68f
-                    val alpha = halo * (0.32f + 4f * (pulse.value - 1f))
+                    val r = size.minDimension * 0.66f
+                    val alpha = halo * (0.30f + 4f * (pulse.value - 1f))
                     drawCircle(Brush.radialGradient(listOf(glowColor.copy(alpha = alpha), Color.Transparent), center, r), r)
 
-                    // 36-Balken-Club-Spektrum strahlenfoermig um die Schallplatte (ohne Mikrofon-Berechtigung).
-                    val bars = 36
-                    val innerR = size.minDimension * (if (progress != null) 0.415f else 0.485f)
-                    val maxBar = size.minDimension * (if (progress != null) 0.065f else 0.085f)
-                    val barStroke = (size.minDimension * 0.016f).coerceAtLeast(3f)
-                    for (i in 0 until bars) {
-                        val theta = (i.toFloat() / bars) * (2 * PI).toFloat()
-                        val w1 = 0.5f + 0.5f * sin(wave.value * 3f + i * 0.52f)
-                        val w2 = 0.5f + 0.5f * sin(wave.value * 5f - i * 0.85f)
-                        val w3 = 0.5f + 0.5f * cos(wave.value * 2f + i * 1.15f)
-                        val energy = (0.22f + 0.78f * (w1 * 0.45f + w2 * 0.35f + w3 * 0.20f)) * halo
-                        val len = maxBar * energy
-                        val dir = Offset(cos(theta), sin(theta))
-                        val c = when {
-                            warn -> Brand.Wrong
-                            hot -> if (i % 2 == 0) Brand.Sun else Brand.Coral
-                            else -> Brand.Rainbow[i % Brand.Rainbow.size]
+                    // 36-Balken-Club-Spektrum exakt zwischen Plattenrand und Countdown-Ring (nur auf dem Haupt-Plattenspieler).
+                    if (visualizer) {
+                        val bars = 36
+                        val discR = (size.minDimension - 2 * inset.toPx()) / 2f
+                        val outerLimit = size.minDimension / 2f - (if (progress != null) 11.dp.toPx() else 2.dp.toPx())
+                        val innerR = discR + 3.dp.toPx()
+                        val maxBar = (outerLimit - innerR).coerceAtLeast(4.dp.toPx())
+                        val barStroke = (size.minDimension * 0.015f).coerceAtLeast(2.5f)
+                        for (i in 0 until bars) {
+                            val theta = (i.toFloat() / bars) * (2 * PI).toFloat()
+                            val w1 = 0.5f + 0.5f * sin(wave.value * 3f + i * 0.52f)
+                            val w2 = 0.5f + 0.5f * sin(wave.value * 5f - i * 0.85f)
+                            val w3 = 0.5f + 0.5f * cos(wave.value * 2f + i * 1.15f)
+                            val energy = (0.22f + 0.78f * (w1 * 0.45f + w2 * 0.35f + w3 * 0.20f)) * halo
+                            val len = maxBar * energy
+                            val dir = Offset(cos(theta), sin(theta))
+                            val c = when {
+                                warn -> Brand.Wrong
+                                hot -> if (i % 2 == 0) Brand.Sun else Brand.Coral
+                                else -> Brand.Rainbow[i % Brand.Rainbow.size]
+                            }
+                            drawLine(
+                                color = c.copy(alpha = (0.45f + 0.5f * energy) * halo),
+                                start = center + dir * innerR,
+                                end = center + dir * (innerR + len),
+                                strokeWidth = barStroke,
+                                cap = StrokeCap.Round,
+                            )
                         }
-                        drawLine(
-                            color = c.copy(alpha = (0.45f + 0.5f * energy) * halo),
-                            start = center + dir * innerR,
-                            end = center + dir * (innerR + len),
-                            strokeWidth = barStroke,
-                            cap = StrokeCap.Round,
-                        )
                     }
                 }
             }
@@ -402,7 +414,7 @@ fun Vinyl(
         }
         val disc = Modifier
             .fillMaxSize()
-            .padding(if (progress != null) 22.dp else 0.dp)
+            .padding(inset)
         Canvas(disc.graphicsLayer { rotationZ = angle.value }) {
             drawRecord(if (hot) Brand.Sun else labelColor)
             val r = size.minDimension / 2
@@ -553,9 +565,12 @@ fun BigButton(
     ) {
         Text(
             text,
+            Modifier.padding(horizontal = 18.dp),
             color = Color.White,
             style = MaterialTheme.typography.titleLarge.copy(shadow = Shadow(Color.Black.copy(alpha = 0.25f), Offset(0f, 3f), 8f)),
             fontWeight = FontWeight.Black,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -571,10 +586,11 @@ fun SoftButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
             .clip(CircleShape)
             .background(SoftFill)
             .border(1.dp, SoftEdge, CircleShape)
-            .clickable(interaction, ripple(), enabled = enabled, role = Role.Button, onClick = onClick),
+            .clickable(interaction, ripple(), enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = Brand.Text, fontWeight = FontWeight.SemiBold)
+        Text(text, color = Brand.Text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -625,7 +641,14 @@ fun Section(title: String, modifier: Modifier = Modifier, content: @Composable C
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.size(18.dp, 4.dp).clip(CircleShape).background(Brush.horizontalGradient(listOf(Brand.Coral, Brand.Sun))))
-            Text(title.uppercase(), style = MaterialTheme.typography.labelLarge, color = Brand.Muted, letterSpacing = 2.sp)
+            Text(
+                title.uppercase(),
+                style = MaterialTheme.typography.labelLarge,
+                color = Brand.Muted,
+                letterSpacing = 2.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         content()
     }
@@ -815,10 +838,17 @@ fun <T> Choices(options: List<Pair<String, T>>, selected: T, onSelect: (T) -> Un
                     .weight(1f)
                     .clip(CircleShape)
                     .selectable(on, role = Role.RadioButton) { onSelect(value) }
-                    .padding(vertical = 10.dp),
+                    .padding(horizontal = 3.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, color = color, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+                Text(
+                    label,
+                    color = color,
+                    fontSize = if (options.size >= 5) 12.5.sp else 14.sp,
+                    fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
