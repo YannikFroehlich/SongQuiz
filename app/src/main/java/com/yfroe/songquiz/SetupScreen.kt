@@ -78,10 +78,14 @@ internal fun Setup(vm: GameViewModel) {
     }
 
     // Teams brauchen nichts Eigenes: Teamnamen statt Spielernamen eintragen.
+    var pickingAvatar by remember { mutableStateOf<Int?>(null) }
     Section("Spieler oder Teams", Modifier.enter(1)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("${vm.names.size} Spieler", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            RoundButton("−", { vm.names.removeAt(vm.names.lastIndex) }, enabled = vm.names.size > 1)
+            Column(Modifier.weight(1f)) {
+                Text("${vm.names.size} Spieler", style = MaterialTheme.typography.titleMedium)
+                Text("Avatar antippen für ein Party-Symbol", style = MaterialTheme.typography.bodySmall, color = Brand.Muted)
+            }
+            RoundButton("−", vm::removeLastSetupPlayer, enabled = vm.names.size > 1)
             RoundButton("+", { vm.names += "" }, enabled = vm.names.size < 8)
         }
         vm.names.forEachIndexed { i, name ->
@@ -90,7 +94,7 @@ internal fun Setup(vm: GameViewModel) {
                 onValueChange = { vm.names[i] = it },
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text("Spieler ${i + 1}") },
-                leadingIcon = { Avatar(initial(vm, i), playerColor(i), 32.dp) },
+                leadingIcon = { Avatar(initial(vm, i), playerColor(i), 34.dp) { pickingAvatar = i } },
                 singleLine = true,
                 shape = RoundedCornerShape(18.dp),
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = playerColor(i), unfocusedBorderColor = Brand.Line),
@@ -105,6 +109,13 @@ internal fun Setup(vm: GameViewModel) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 known.forEach { name -> ToggleChip("+ $name", false, Brand.Coral) { vm.addKnown(name) } }
             }
+        }
+    }
+    pickingAvatar?.let { idx ->
+        if (idx in vm.names.indices) {
+            AvatarPickerDialog(vm, idx) { pickingAvatar = null }
+        } else {
+            pickingAvatar = null
         }
     }
 
@@ -129,25 +140,30 @@ internal fun Setup(vm: GameViewModel) {
             ModeCard(vm, Mode.CHOICE, "Multiple Choice", "4 Antworten, eine ist richtig – auch für Nicht-Experten", Brand.Lime, Modifier.weight(1f)) {
                 Avatar("?", Brand.Lime, 40.dp)
             }
+            ModeCard(vm, Mode.BLITZ, "Blitz", "4 Antworten gegen den Punktebalken – schnell = bis 4 Punkte!", Brand.Sun, Modifier.weight(1f)) {
+                Avatar("⚡", Brand.Sun, 40.dp)
+            }
+        }
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ModeCard(vm, Mode.DUEL, "Jahres-Duell", "Alle schätzen das Jahr, wer am nächsten dran ist, punktet", Brand.Orange, Modifier.weight(1f)) {
                 Avatar("±", Brand.Orange, 40.dp)
             }
-        }
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ModeCard(vm, Mode.SNIPPET, "Intro", "Erst 1 Sekunde, dann immer mehr – je früher erkannt, desto mehr Punkte", Brand.Mint, Modifier.weight(1f)) {
                 Avatar("1s", Brand.Mint, 40.dp)
             }
+        }
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ModeCard(vm, Mode.PIXEL, "Cover", "Verpixeltes Album-Cover, wird immer schärfer – wer ist das?", Brand.Violet, Modifier.weight(1f)) {
                 Avatar("▦", Brand.Violet, 40.dp)
             }
-        }
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ModeCard(vm, Mode.HIGHER, "Höher/Tiefer", "Ist der Song älter oder neuer als der vorherige?", Brand.Sky, Modifier.weight(1f)) {
                 Avatar("⇅", Brand.Sky, 40.dp)
             }
-            ModeCard(vm, Mode.SURVIVAL, "Survival", "Höher/Tiefer ohne Netz – ein Fehler und die Serie ist vorbei", Brand.Wrong, Modifier.weight(1f)) {
-                Avatar("♥", Brand.Wrong, 40.dp)
-            }
+        }
+        val survivalSub = "Höher/Tiefer ohne Netz – ein Fehler beendet die Serie" +
+            if (vm.record > 0) " · Rekord: ${vm.record}" else ""
+        ModeCard(vm, Mode.SURVIVAL, "Survival", survivalSub, Brand.Wrong, Modifier.fillMaxWidth()) {
+            Avatar("♥", Brand.Wrong, 40.dp)
         }
     }
 
@@ -238,10 +254,13 @@ internal fun Setup(vm: GameViewModel) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(
                     Effect.NONE to "Keiner",
-                    Effect.NO_VOCALS to "Ohne Gesang",
-                    Effect.REVERSE to "Rückwärts",
-                    Effect.MUFFLED to "Durch die Wand",
-                    Effect.CHIPMUNK to "Mickey Maus",
+                    Effect.NO_VOCALS to "🎤 Ohne Gesang",
+                    Effect.REVERSE to "⏪ Rückwärts",
+                    Effect.MUFFLED to "🧱 Durch die Wand",
+                    Effect.CHIPMUNK to "🐿️ Mickey Maus",
+                    Effect.SLOW to "🐢 Zeitlupe",
+                    Effect.STUTTER to "⚡ Zerhackt",
+                    Effect.CHAOS to "🌀 Zufalls-Chaos",
                 )
                     .forEach { (effect, label) -> ToggleChip(label, vm.effect == effect, Brand.Coral) { vm.effect = effect } }
             }
@@ -249,6 +268,10 @@ internal fun Setup(vm: GameViewModel) {
         if (!vm.hitster && vm.mode != Mode.SURVIVAL) {
             Text("Bonusrunde (jeder 5. Song zählt doppelt)", style = MaterialTheme.typography.titleSmall)
             Choices(listOf("An" to true, "Aus" to false), vm.bonusRounds) { vm.bonusRounds = it }
+        }
+        if (!vm.hitster && vm.mode != Mode.SURVIVAL && vm.mode != Mode.BUZZER && vm.mode != Mode.DUEL) {
+            Text("Risiko-Einsatz (Spieler am Zug darf Doppelt oder −2 setzen)", style = MaterialTheme.typography.titleSmall)
+            Choices(listOf("An" to true, "Aus" to false), vm.riskAllowed) { vm.riskAllowed = it }
         }
         // Survival endet nur mit dem ersten Fehler.
         if (vm.mode != Mode.SURVIVAL) {
@@ -290,6 +313,8 @@ private val RULES = mapOf(
         "anderen dürfen wieder. Falsch geantwortet kostet ebenfalls 1 Punkt.",
     Mode.CHOICE to "Der Spieler am Zug tippt eine von 4 Antworten an. Richtig: 2 Punkte. Die falschen Antworten sind " +
         "andere Songs aus derselben Playlist.",
+    Mode.BLITZ to "4 Antworten auf Tempo: In den ersten 3 Sekunden bringt die richtige Antwort 4 Punkte, bis 6 s 3 Punkte, " +
+        "bis 9 s 2 Punkte und danach noch 1 Punkt. Aber Vorsicht: Eine falsche Antwort kostet 1 Punkt! „Weiß nicht“ löst ohne Abzug auf.",
     Mode.DUEL to "Alle tippen gleichzeitig ein Jahr ein, verdeckt. Wer am nächsten dran ist, bekommt 1 Punkt, genau " +
         "getroffen 2. Sind mehrere gleich nah, punkten alle.",
     Mode.SNIPPET to "Der Spieler am Zug hört erst 1 Sekunde vom Anfang der Hörprobe. Erkennt er den Titel, gibt es " +
@@ -298,8 +323,8 @@ private val RULES = mapOf(
     Mode.PIXEL to "Der Spieler am Zug sieht das Album-Cover des Songs, grob verpixelt, und rät den Künstler. Erkannt: " +
         "4 Punkte. Sonst „Schärfer“: mehr Details für 3, 2 und 1 Punkt. Die Musik läuft erst beim Auflösen. " +
         "Der Countdown beginnt bei jeder Stufe neu.",
-    Mode.MIXED to "Jeder wählt unter seinem Namen seinen Modus: Klassisch, Multiple Choice, Intro oder Cover – Kinder " +
-        "zum Beispiel Multiple Choice, Musikprofis Intro. Reihum spielt jeder nach den Regeln seines Modus. Damit es " +
+    Mode.MIXED to "Jeder wählt unter seinem Namen seinen Modus: Klassisch, Multiple Choice, Blitz, Intro oder Cover – Kinder " +
+        "zum Beispiel Multiple Choice, Musikprofis Intro oder Blitz. Reihum spielt jeder nach den Regeln seines Modus. Damit es " +
         "fair bleibt, bringt Multiple Choice hier 3 Punkte statt 2, die anderen Modi gehen bis 4.",
     Mode.HIGHER to "Der Spieler am Zug sieht den vorherigen Song mit Jahr und tippt: Ist der neue Song älter oder neuer? " +
         "Richtig: 1 Punkt, gleiches Jahr zählt immer. Der erste Song wird mit einer offenen Startkarte verglichen. " +
@@ -309,7 +334,42 @@ private val RULES = mapOf(
 )
 
 // Gemischt: diese Modi kann jeder Spieler fuer sich waehlen, mit kurzem Namen fuer die Auswahl.
-internal val PLAYER_MODES = listOf("Klassisch" to Mode.CLASSIC, "Choice" to Mode.CHOICE, "Intro" to Mode.SNIPPET, "Cover" to Mode.PIXEL)
+internal val PLAYER_MODES = listOf(
+    "Klassisch" to Mode.CLASSIC,
+    "Choice" to Mode.CHOICE,
+    "Blitz" to Mode.BLITZ,
+    "Intro" to Mode.SNIPPET,
+    "Cover" to Mode.PIXEL,
+)
+
+@Composable
+private fun AvatarPickerDialog(vm: GameViewModel, player: Int, onClose: () -> Unit) {
+    val color = playerColor(player)
+    val current = vm.avatar(player)
+    val autoLetter = vm.names[player].trim().take(1).uppercase().ifEmpty { "${player + 1}" }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Avatar für ${vm.name(player)}") },
+        text = {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Avatar(autoLetter, color, 50.dp, ring = current.isEmpty()) {
+                    vm.setAvatar(player, "")
+                    onClose()
+                }
+                PARTY_AVATARS.forEach { emoji ->
+                    Avatar(emoji, color, 50.dp, ring = current == emoji) {
+                        vm.setAvatar(player, emoji)
+                        onClose()
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClose) { Text("Schließen") } },
+    )
+}
 
 @Composable
 private fun ModeCard(

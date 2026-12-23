@@ -14,18 +14,22 @@ import kotlin.random.Random
 
 // Redaktionelle Deezer-Playlists: von Deezer selbst gepflegt, verschwinden nicht so schnell wie User-Playlists.
 val PLAYLISTS = listOf(
-    "Alles gemischt" to listOf(620264073L, 1470022445L, 867825522L, 878989033L, 248297032L, 715215865L),
+    "Alles gemischt" to listOf(620264073L, 1470022445L, 867825522L, 878989033L, 248297032L, 715215865L, 13693477641L),
     "60er" to listOf(620264073L),
     "70er" to listOf(1470022445L),
     "80er" to listOf(867825522L),
     "90er" to listOf(878989033L),
     "2000er" to listOf(248297032L),
     "2010er" to listOf(715215865L),
+    "2020er" to listOf(13693477641L),
     // "Deutschland, deine Hits" 80er bis 10er
     "Deutsch" to listOf(10457025082L, 10453961322L, 10396822102L, 10396828062L),
     "Rock" to listOf(1306931615L),
     "Schlager" to listOf(8699026122L),
 )
+
+// Waehlbare Party-Icons fuer die Spieler-Avatare (leer = automatisch der Anfangsbuchstabe).
+val PARTY_AVATARS = listOf("🎸", "🪩", "👑", "🦊", "🚀", "🔥", "🦄", "😎", "👾", "⚡", "🐱", "🍕", "🎤", "🎷", "🦖", "💎")
 
 // "Bohemian Rhapsody - Remastered 2011" -> "Bohemian Rhapsody"; normale Klammern wie "(Da Ba Dee)" bleiben.
 private val VERSION_SUFFIX = Regex(
@@ -95,6 +99,9 @@ class Song(val id: Long, val artist: String, val title: String, val preview: Str
 // id = Deezer-Track, fuer den Link in der Songliste am Ende. year 0 = Jahr war beim Werten noch unbekannt.
 data class Card(val year: Int, val title: String, val artist: String, val id: Long)
 
+// Party-Auszeichnung fuer die Siegerehrung am Ende.
+data class Award(val emoji: String, val title: String, val winner: String, val detail: String)
+
 private fun cardsJson(cards: List<Card>) =
     JSONArray(cards.map { JSONObject().put("year", it.year).put("title", it.title).put("artist", it.artist).put("id", it.id) })
 
@@ -122,6 +129,14 @@ data class Game(
     val streaks: List<Int> = List(scores.size) { 0 },
     // Pro Spieler: wie oft "Anderer Song" schon etwas gekostet hat.
     val skips: List<Int> = List(scores.size) { 0 },
+    // Pro Spieler: laengste Punkteserie in diesem Spiel, fuer die Party-Awards.
+    val bestStreaks: List<Int> = List(scores.size) { 0 },
+    // Pro Spieler: gewonnene Risiko-Wetten ("Doppelt oder -2").
+    val riskWins: List<Int> = List(scores.size) { 0 },
+    // Pro Spieler: erfolgreich geklaute Karten im Hitster.
+    val steals: List<Int> = List(scores.size) { 0 },
+    // Punktestand nach jedem gewerteten Song, fuer den Punkteverlauf-Graphen am Spielende.
+    val scoreLog: List<List<Int>> = emptyList(),
 ) {
     fun skipsLeft(player: Int) = MAX_SKIPS - skips[player]
 
@@ -140,6 +155,7 @@ data class Game(
         owner: Int? = null,
         buzzer: Boolean = false,
         exact: Boolean = false,
+        riskWon: Boolean = false,
     ): Game {
         val s = scores.toMutableList()
         val t = timelines.toMutableList()
@@ -153,6 +169,7 @@ data class Game(
         if (buzzer && answering != null && points == 0) s[answering]--
         // Wer mitgeraten hat: beim Buzzer alle, sonst der Antwortende. Hitster (keiner antwortet) zaehlt keine Serien.
         val guessed = if (buzzer) scores.indices.associateWith { if (it == answering) points else 0 } else answering?.let { mapOf(it to points) }.orEmpty()
+        val nextStreaks = streaksAfter(guessed)
         return copy(
             scores = s,
             timelines = t,
@@ -160,7 +177,10 @@ data class Game(
             answers = if (card != null) answers + ((answering ?: -1) to if (answering != null) points + extra else 0) else answers,
             exactYears = exactYears.mapIndexed { i, n -> if (exact && i == answering) n + 1 else n },
             turn = if (buzzer) turn else (turn + 1) % scores.size,
-            streaks = streaksAfter(guessed),
+            streaks = nextStreaks,
+            bestStreaks = bestStreaks.mapIndexed { i, best -> maxOf(best, nextStreaks[i]) },
+            riskWins = riskWins.mapIndexed { i, n -> if (riskWon && i == answering) n + 1 else n },
+            scoreLog = if (card != null) scoreLog + listOf(s.toList()) else scoreLog,
         )
     }
 
@@ -169,12 +189,16 @@ data class Game(
     fun dueled(card: Card?, points: Map<Int, Int>, exact: Set<Int>): Game {
         val total = points.mapValues { (p, n) -> n + streakBonus(p, n) }
         val best = total.maxByOrNull { it.value }
+        val nextScores = scores.mapIndexed { i, s -> s + (total[i] ?: 0) }
+        val nextStreaks = streaksAfter(scores.indices.associateWith { points[it] ?: 0 })
         return copy(
-            scores = scores.mapIndexed { i, s -> s + (total[i] ?: 0) },
+            scores = nextScores,
             history = if (card != null) history + card else history,
             answers = if (card != null) answers + ((best?.key ?: -1) to (best?.value ?: 0)) else answers,
             exactYears = exactYears.mapIndexed { i, n -> if (i in exact) n + 1 else n },
-            streaks = streaksAfter(scores.indices.associateWith { points[it] ?: 0 }),
+            streaks = nextStreaks,
+            bestStreaks = bestStreaks.mapIndexed { i, b -> maxOf(b, nextStreaks[i]) },
+            scoreLog = if (card != null) scoreLog + listOf(nextScores) else scoreLog,
         )
     }
 
@@ -192,6 +216,10 @@ data class Game(
         exactYears = exactYears + 0,
         streaks = streaks + 0,
         skips = skips + 0,
+        bestStreaks = bestStreaks + 0,
+        riskWins = riskWins + 0,
+        steals = steals + 0,
+        scoreLog = scoreLog.map { it + start.size },
     )
 
     // Spieler i geht, mit Punkten und Karten. Wer nach ihm kam, rueckt eine Nummer vor;
@@ -206,6 +234,10 @@ data class Game(
             exactYears = exactYears.filterIndexed { k, _ -> k != i },
             streaks = streaks.filterIndexed { k, _ -> k != i },
             skips = skips.filterIndexed { k, _ -> k != i },
+            bestStreaks = bestStreaks.filterIndexed { k, _ -> k != i },
+            riskWins = riskWins.filterIndexed { k, _ -> k != i },
+            steals = steals.filterIndexed { k, _ -> k != i },
+            scoreLog = scoreLog.map { row -> row.filterIndexed { k, _ -> k != i } },
             answers = answers.map { (p, points) -> (if (p == i) -1 else shift(p)) to points },
             turn = shift(turn) % left,
             starter = shift(starter) % left,
@@ -228,12 +260,33 @@ data class Game(
             val best = answers.withIndex().filter { it.value.first >= 0 }.maxByOrNull { it.value.second }
             if (best != null && best.value.second > 0) {
                 out += "Bester Song" to "${name(best.value.first)} +${best.value.second} · ${song(history[best.index])}"
-                val none = answers.count { it.second == 0 }
+                val none = answers.count { it.second <= 0 }
                 if (none > 0) out += "Ohne Punkte" to "$none von ${history.size} Songs"
             }
         }
         val exact = exactYears.withIndex().filter { it.value > 0 }.sortedByDescending { it.value }
         if (exact.isNotEmpty()) out += "Jahr exakt getroffen" to exact.joinToString { "${name(it.index)} ${it.value}×" }
+        return out
+    }
+
+    // Party-Auszeichnungen fuer den Siegerbildschirm.
+    fun awards(name: (Int) -> String): List<Award> {
+        val out = mutableListOf<Award>()
+        bestStreaks.withIndex().filter { it.value >= 2 }.maxByOrNull { it.value }?.let {
+            out += Award("🔥", "Heißgelaufen", name(it.index), "${it.value} Songs in Folge gepunktet")
+        }
+        exactYears.withIndex().filter { it.value > 0 }.maxByOrNull { it.value }?.let {
+            out += Award("🎯", "Zeitmaschinist", name(it.index), "${it.value}× das exakte Jahr getroffen")
+        }
+        riskWins.withIndex().filter { it.value > 0 }.maxByOrNull { it.value }?.let {
+            out += Award("🎲", "Zockerkönig", name(it.index), "${it.value}× mit Risiko verdoppelt")
+        }
+        steals.withIndex().filter { it.value > 0 }.maxByOrNull { it.value }?.let {
+            out += Award("🕵️", "Meisterdieb", name(it.index), "${it.value}× eine Karte geklaut")
+        }
+        answers.withIndex().filter { it.value.first >= 0 && it.value.second >= 4 }.maxByOrNull { it.value.second }?.let {
+            out += Award("⚡", "Abräumer", name(it.value.first), "+${it.value.second} Punkte mit einem Song")
+        }
         return out
     }
 
@@ -254,7 +307,8 @@ data class Game(
         if (named) k[turn] = minOf(k[turn] + 1, 5)
         if (bought) k[turn] -= 3
         challengers.forEach { k[it]-- }
-        return copy(tokens = k).scored(card, null, 0, owner = if (right) turn else thief)
+        val st = steals.mapIndexed { i, n -> if (!right && thief == i) n + 1 else n }
+        return copy(tokens = k, steals = st).scored(card, null, 0, owner = if (right) turn else thief)
     }
 
     // Laufende Runde ab 1. Eine Runde = jeder einmal dran; ohne Zugfolge (Buzzer, Jahres-Duell) = ein Song.
@@ -331,6 +385,10 @@ fun gameJson(game: Game, deck: List<Long>, pos: Int): JSONObject = JSONObject()
     .put("exact", JSONArray(game.exactYears))
     .put("streaks", JSONArray(game.streaks))
     .put("skips", JSONArray(game.skips))
+    .put("best_streaks", JSONArray(game.bestStreaks))
+    .put("risk_wins", JSONArray(game.riskWins))
+    .put("steals", JSONArray(game.steals))
+    .put("score_log", JSONArray(game.scoreLog.map { JSONArray(it) }))
 
 fun gameOf(json: JSONObject): Triple<Game, List<Long>, Int> {
     val scores = json.getJSONArray("scores")
@@ -338,6 +396,7 @@ fun gameOf(json: JSONObject): Triple<Game, List<Long>, Int> {
     // Spielstaende von vor den Tokens bzw. der Songliste: Tokens 0, Liste leer
     val tokens = json.optJSONArray("tokens")
     val deck = json.getJSONArray("deck")
+    val logJson = json.optJSONArray("score_log")
     val game = Game(
         scores = List(scores.length()) { scores.getInt(it) },
         timelines = List(scores.length()) { cardsOf(timelines.getJSONArray(it)) },
@@ -350,6 +409,13 @@ fun gameOf(json: JSONObject): Triple<Game, List<Long>, Int> {
         exactYears = List(scores.length()) { json.optJSONArray("exact")?.optInt(it) ?: 0 },
         streaks = List(scores.length()) { json.optJSONArray("streaks")?.optInt(it) ?: 0 },
         skips = List(scores.length()) { json.optJSONArray("skips")?.optInt(it) ?: 0 },
+        bestStreaks = List(scores.length()) { json.optJSONArray("best_streaks")?.optInt(it) ?: 0 },
+        riskWins = List(scores.length()) { json.optJSONArray("risk_wins")?.optInt(it) ?: 0 },
+        steals = List(scores.length()) { json.optJSONArray("steals")?.optInt(it) ?: 0 },
+        scoreLog = if (logJson == null) emptyList() else List(logJson.length()) { r ->
+            val row = logJson.getJSONArray(r)
+            List(row.length()) { row.getInt(it) }
+        },
     )
     return Triple(game, List(deck.length()) { deck.getLong(it) }, json.getInt("pos"))
 }
@@ -407,14 +473,36 @@ class FoundPlaylist(val id: Long, val title: String, val info: String)
 fun tracksUrl(id: Long) =
     if (id < 0) "https://api.deezer.com/artist/${-id}/top?limit=100" else "https://api.deezer.com/playlist/$id/tracks?limit=2000"
 
+// Blitz-Choice: alle 3 Sekunden sinkt die Ausbeute von 4 auf 1 Punkt. Falsch getippt kostet 1 Punkt.
+const val BLITZ_WINDOW_MS = 12_000L
+const val BLITZ_WRONG = -1
+
+fun blitzTier(elapsedMs: Long) = when {
+    elapsedMs < 3_000L -> 4
+    elapsedMs < 6_000L -> 3
+    elapsedMs < 9_000L -> 2
+    else -> 1
+}
+
+// Risiko-Einsatz: verdoppelt positive Punkte, kostet aber 2 Punkte, wenn der Zug ohne Punkte ausgeht.
+// Bonusrunde verdoppelt nur positive Punkte, niemals Abzuege.
+const val RISK_PENALTY = -2
+
+fun applyModifiers(points: Int, bonus: Boolean, risk: Boolean): Int = when {
+    risk && points <= 0 -> RISK_PENALTY
+    points <= 0 -> points
+    else -> points * (if (bonus) 2 else 1) * (if (risk) 2 else 1)
+}
+
 enum class Screen { SETUP, TURN, REVEAL, END, STATS }
 
 // Buzzer: wie Klassisch, aber alle raten gleichzeitig und wer zuerst drueckt, antwortet.
-// CHOICE: der Spieler am Zug tippt eine von 4 Antworten. DUEL: alle schaetzen das Jahr, der Naechste punktet.
+// CHOICE: der Spieler am Zug tippt eine von 4 Antworten. BLITZ: 4 Antworten gegen einen 12-s-Punktebalken (4->1, falsch -1).
+// DUEL: alle schaetzen das Jahr, der Naechste punktet.
 // SNIPPET ("Intro" in der App): die Hoerprobe laeuft erst 1 s, dann immer laenger, fuer immer weniger Punkte.
 // PIXEL ("Cover" in der App): das Album-Cover erst grob verpixelt, dann immer schaerfer, Musik erst beim Aufloesen.
-// MIXED ("Gemischt" in der App): jeder Spieler spielt CLASSIC, CHOICE, SNIPPET oder PIXEL, reihum.
+// MIXED ("Gemischt" in der App): jeder Spieler spielt CLASSIC, CHOICE, BLITZ, SNIPPET oder PIXEL, reihum.
 // HIGHER ("Höher/Tiefer" in der App): der Spieler am Zug tippt, ob der Song aelter oder neuer ist als der vorherige.
 // SURVIVAL: wie HIGHER, aber alle spielen zusammen und der erste Fehler beendet die Serie.
-enum class Mode { CLASSIC, HITSTER, BUZZER, CHOICE, DUEL, SNIPPET, PIXEL, MIXED, HIGHER, SURVIVAL }
+enum class Mode { CLASSIC, HITSTER, BUZZER, CHOICE, BLITZ, DUEL, SNIPPET, PIXEL, MIXED, HIGHER, SURVIVAL }
 

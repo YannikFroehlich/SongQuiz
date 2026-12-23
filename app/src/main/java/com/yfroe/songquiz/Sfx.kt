@@ -101,7 +101,7 @@ private fun reverb(dry: DoubleArray, wet: Double): DoubleArray {
 
 // Kurze Soundeffekte, komplett im Code erzeugt - keine Audiodateien, keine Lizenzfragen.
 class Sfx {
-    enum class Sound { TICK, RIGHT, WRONG, TIME_UP, WIN, BUZZ, COUNT }
+    enum class Sound { TICK, RIGHT, WRONG, TIME_UP, WIN, BUZZ, COUNT, BONUS, RISIKO, STEP }
 
     private val pcm = ConcurrentHashMap<Sound, ShortArray>()
     private val tracks = mutableMapOf<Sound, AudioTrack>()
@@ -146,6 +146,17 @@ class Sfx {
         Sound.BUZZ -> listOf(Note(880.0, 0.0, 0.45), Note(1318.5, 0.1, 0.7))
         // 3-2-1 vor dem Song: tiefer Glockenschlag mit Oktave darunter, damit er Gewicht hat
         Sound.COUNT -> listOf(Note(440.0, 0.0, 0.6), Note(220.0, 0.0, 0.6, Voice.BRASS))
+        // Glitzernder D-Dur-Aufstieg fuer Bonusrunden, Serien und gewonnene Risiko-Wetten
+        Sound.BONUS -> listOf(587.3, 739.9, 880.0, 1174.7, 1479.9).mapIndexed { i, f -> Note(f, i * 0.055, 0.85) } +
+            listOf(Note(293.7, 0.0, 0.65, Voice.BRASS))
+        // Dramatischer Doppel-Hit beim Einschalten von "Risiko"
+        Sound.RISIKO -> listOf(
+            Note(220.0, 0.0, 0.15, Voice.BRASS),
+            Note(329.6, 0.17, 0.45, Voice.BRASS),
+            Note(1318.5, 0.17, 0.55, Voice.BELL),
+        )
+        // Kurzer Klick-Glocken-Impuls fuer Stufenwechsel und Auswahl
+        Sound.STEP -> listOf(Note(784.0, 0.0, 0.08, Voice.WOOD), Note(1174.7, 0.04, 0.3, Voice.BELL))
     }
 
     private fun build(pcm: ShortArray) = AudioTrack.Builder()

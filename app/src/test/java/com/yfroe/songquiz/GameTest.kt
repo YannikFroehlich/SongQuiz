@@ -326,4 +326,46 @@ class GameTest {
         assertFalse(tie.over(target = 10, rounds = false))
         assertTrue(tie.copy(scores = listOf(12, 11, 3)).over(target = 10, rounds = true))
     }
+
+    @Test
+    fun blitzTiersAndRiskModifiers() {
+        assertEquals(4, blitzTier(0L))
+        assertEquals(4, blitzTier(2_999L))
+        assertEquals(3, blitzTier(3_000L))
+        assertEquals(2, blitzTier(6_500L))
+        assertEquals(1, blitzTier(9_000L))
+        assertEquals(1, blitzTier(20_000L))
+
+        // Risiko verdoppelt positive Punkte (auch zusammen mit Bonusrunde) und zieht ohne Punkte 2 ab.
+        assertEquals(6, applyModifiers(points = 3, bonus = false, risk = true))
+        assertEquals(12, applyModifiers(points = 3, bonus = true, risk = true))
+        assertEquals(RISK_PENALTY, applyModifiers(points = 0, bonus = true, risk = true))
+        assertEquals(RISK_PENALTY, applyModifiers(points = BLITZ_WRONG, bonus = true, risk = true))
+        // Ohne Risiko verdoppelt die Bonusrunde niemals Strafpunkte.
+        assertEquals(BLITZ_WRONG, applyModifiers(points = BLITZ_WRONG, bonus = true, risk = false))
+    }
+
+    @Test
+    fun awardsScoreLogAndExtendedRoundTrip() {
+        var g = Game(listOf(0, 0))
+            .scored(card(1980), answering = 0, points = 6, exact = true, riskWon = true)
+            .scored(card(1990), answering = 1, points = 2)
+            .scored(card(1985), answering = 0, points = 4, riskWon = true)
+        assertEquals(listOf(listOf(6, 0), listOf(6, 2), listOf(10, 2)), g.scoreLog)
+        assertEquals(listOf(2, 1), g.bestStreaks)
+        assertEquals(listOf(2, 0), g.riskWins)
+
+        val hitster = g.copy(timelines = listOf(listOf(card(1970)), listOf(card(1980))), tokens = listOf(2, 2))
+            .placed(song, right = false, named = false, challengers = listOf(1), thief = 1)
+        assertEquals(listOf(0, 1), hitster.steals)
+
+        val titles = hitster.awards { "P$it" }.associate { it.title to (it.winner to it.detail) }
+        assertEquals("P0" to "2 Songs in Folge gepunktet", titles["Heißgelaufen"])
+        assertEquals("P0" to "1× das exakte Jahr getroffen", titles["Zeitmaschinist"])
+        assertEquals("P0" to "2× mit Risiko verdoppelt", titles["Zockerkönig"])
+        assertEquals("P1" to "1× eine Karte geklaut", titles["Meisterdieb"])
+        assertEquals("P0" to "+6 Punkte mit einem Song", titles["Abräumer"])
+
+        assertEquals(Triple(hitster, listOf(1L, 2L), 1), gameOf(gameJson(hitster, listOf(1L, 2L), 1)))
+    }
 }

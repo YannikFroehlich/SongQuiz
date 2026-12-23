@@ -11,17 +11,32 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
 
-// Effekte auf die Hoerprobe, damit der Titel im Refrain nicht einfach mitgesungen wird: ohne Gesang, rueckwaerts
-// oder gedaempft wie durch die Wand. Die Melodie bleibt erkennbar, der Text kaum.
-// CHIPMUNK (Mickey Maus, schneller und hoeher) braucht keine Umrechnung, das macht MediaPlayer selbst.
-enum class Effect { NONE, NO_VOCALS, REVERSE, MUFFLED, CHIPMUNK }
+// Effekte auf die Hoerprobe, damit der Titel im Refrain nicht einfach mitgesungen wird: ohne Gesang, rueckwaerts,
+// gedaempft wie durch die Wand oder rhythmisch zerhackt. Die Melodie bleibt erkennbar, der Text kaum.
+// CHIPMUNK (Mickey Maus) und SLOW (Zeitlupe) brauchen keine Umrechnung, das macht MediaPlayer selbst.
+// CHAOS wuerfelt vor jedem Song automatisch einen der echten Effekte aus.
+enum class Effect { NONE, NO_VOCALS, REVERSE, MUFFLED, CHIPMUNK, SLOW, STUTTER, CHAOS }
+
+val CHAOS_EFFECTS = listOf(Effect.NO_VOCALS, Effect.REVERSE, Effect.MUFFLED, Effect.CHIPMUNK, Effect.SLOW, Effect.STUTTER)
+
+fun effectLabel(effect: Effect) = when (effect) {
+    Effect.NONE -> "Keiner"
+    Effect.NO_VOCALS -> "Ohne Gesang"
+    Effect.REVERSE -> "Rückwärts"
+    Effect.MUFFLED -> "Durch die Wand"
+    Effect.CHIPMUNK -> "Mickey Maus"
+    Effect.SLOW -> "Zeitlupe"
+    Effect.STUTTER -> "Zerhackt"
+    Effect.CHAOS -> "Zufalls-Chaos"
+}
 
 // Rechnet die Hoerprobe um, Ergebnis immer mono. null = nichts zu tun (oder ohne Gesang bei Mono-Aufnahme).
 fun applyEffect(pcm: ShortArray, channels: Int, rate: Int, effect: Effect): ShortArray? = when (effect) {
-    Effect.NONE, Effect.CHIPMUNK -> null
+    Effect.NONE, Effect.CHIPMUNK, Effect.SLOW, Effect.CHAOS -> null
     Effect.NO_VOCALS -> if (channels == 2) removeVocals(pcm, rate) else null
     Effect.REVERSE -> mono(pcm, channels).reversedArray()
     Effect.MUFFLED -> muffle(mono(pcm, channels), rate)
+    Effect.STUTTER -> stutter(mono(pcm, channels), rate)
 }
 
 fun mono(pcm: ShortArray, channels: Int) = ShortArray(pcm.size / channels) { i ->
@@ -43,6 +58,23 @@ fun muffle(mono: ShortArray, rate: Int): ShortArray {
     }
     val gain = 30000 / out.maxOf { abs(it) }.coerceAtLeast(1.0)
     return ShortArray(out.size) { (out[it] * gain).toInt().toShort() }
+}
+
+// Zerhackt: alle 350 ms nur ein 140-ms-Schnipsel mit weichen 8-ms-Flanken gegen Knackser, dazwischen Stille.
+// Das Gehirn muss Melodie und Rhythmus aus den Bruchstücken zusammensetzen.
+fun stutter(mono: ShortArray, rate: Int): ShortArray {
+    val cycle = (0.35 * rate).toInt().coerceAtLeast(1)
+    val on = (0.14 * rate).toInt().coerceAtLeast(1)
+    val ramp = (0.008 * rate).toInt().coerceAtLeast(1)
+    return ShortArray(mono.size) { i ->
+        val p = i % cycle
+        if (p >= on) {
+            0
+        } else {
+            val env = minOf(1.0, p.toDouble() / ramp, (on - p).toDouble() / ramp)
+            (mono[i] * env).toInt().toShort()
+        }
+    }
 }
 
 // Karaoke-Trick gegen den Refrain, in dem der Titel gesungen wird: Gesang ist fast immer genau in der Mitte

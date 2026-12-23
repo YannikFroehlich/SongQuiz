@@ -175,8 +175,12 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-// Anfangsbuchstabe fuer den Avatar; ohne Namen die Spielernummer.
-internal fun initial(vm: GameViewModel, i: Int) = vm.names[i].trim().take(1).uppercase().ifEmpty { "${i + 1}" }
+// Gewaehltes Party-Emoji oder automatisch der Anfangsbuchstabe (ohne Namen die Spielernummer).
+internal fun initial(vm: GameViewModel, i: Int) =
+    vm.avatar(i).ifEmpty { vm.names[i].trim().take(1).uppercase().ifEmpty { "${i + 1}" } }
+
+// "+4", "−2" oder "+0" fuer Punkte-Knoepfe.
+internal fun signedPoints(n: Int) = if (n < 0) "−${-n}" else "+$n"
 
 // "1 Punkt", "3 Punkte" bzw. "1 Karte", "3 Karten"
 internal fun unit(vm: GameViewModel, n: Int) = when {

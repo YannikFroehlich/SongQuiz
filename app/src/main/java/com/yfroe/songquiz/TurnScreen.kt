@@ -2,9 +2,11 @@ package com.yfroe.songquiz
 
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -18,16 +20,20 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -40,6 +46,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +59,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -107,15 +116,23 @@ internal fun Turn(vm: GameViewModel) {
             color = color,
         )
     }
-    if (vm.bonus) Text("★ Bonusrunde: doppelte Punkte", Modifier.enter(0), color = Brand.Sun, fontWeight = FontWeight.Bold)
-    if (vm.tiebreak) Text("⚔ Stechen: Gleichstand an der Spitze", Modifier.enter(0), color = Brand.Coral, fontWeight = FontWeight.Bold)
-    // Serien-Bonus: Der naechste Song mit Punkten waere der 3. (6., 9. ...) in Folge.
     val streak = who?.let { vm.streaks[it] } ?: 0
-    if (streak % 3 == 2) Text("🔥 $streak in Folge – mit Punkten jetzt +1", Modifier.enter(0), color = Brand.Orange, fontWeight = FontWeight.Bold)
+    if (vm.bonus || vm.tiebreak || streak % 3 == 2 || (live && vm.activeEffect != Effect.NONE)) {
+        FlowRow(
+            Modifier.enter(0),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (vm.bonus) PartyPill("★", "Bonusrunde · ×2", Brand.Sun)
+            if (vm.tiebreak) PartyPill("⚔", "Stechen", Brand.Coral)
+            if (streak % 3 == 2) PartyPill("🔥", "$streak in Folge · jetzt +1!", Brand.Orange)
+            if (live && vm.activeEffect != Effect.NONE) PartyPill("🌀", effectLabel(vm.activeEffect), Brand.Violet)
+        }
+    }
 
     // Im Querformat kleiner, damit Platte und Countdown ohne Scrollen auf den Bildschirm passen.
     val vinylSize = if (isLandscape()) Modifier.widthIn(max = 220.dp) else Modifier
-    Box(Modifier.fillMaxWidth(0.8f).then(vinylSize).enter(1), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth(0.82f).then(vinylSize).enter(1), contentAlignment = Alignment.Center) {
         val cover = vm.cover
         if (vm.pixel && live && cover != null) {
             PixelCover(cover, COVER_PIXELS[vm.step], color, Modifier.fillMaxWidth())
@@ -126,7 +143,9 @@ internal fun Turn(vm: GameViewModel) {
                 modifier = Modifier.fillMaxWidth(),
                 progress = if (timed) vm.remaining / vm.countdown.toFloat() else null,
                 warn = warn,
+                hot = vm.bonus || vm.risk,
                 tonearm = true,
+                onClick = if (live && !vm.buzzer && !vm.pixel) vm::replay else null,
             )
         }
         // Jede Zahl springt gross heraus und schrumpft, waehrend die naechste kommt.
@@ -181,8 +200,9 @@ internal fun Turn(vm: GameViewModel) {
                 vm.song == null -> "Song wird geladen…"
                 vm.intro > 0 && vm.bonus -> "Bonusrunde – doppelte Punkte!"
                 vm.intro > 0 -> "Gleich geht's los…"
-                vm.buzzer && who == null -> "Erkannt? Schnell auf deinen Namen drücken!"
+                vm.buzzer && who == null -> "Erkannt? Schnell deinen Buzzer drücken!"
                 vm.buzzer -> "Künstler, Titel und Jahr sagen!"
+                vm.blitz -> "Schnell tippen – je früher, desto mehr Punkte!"
                 vm.choice -> "Welcher Song ist das?"
                 vm.duel -> "Aus welchem Jahr? Wer am nächsten dran ist, punktet."
                 vm.snippet -> "Welcher Titel? Je früher erkannt, desto mehr Punkte."
@@ -196,32 +216,59 @@ internal fun Turn(vm: GameViewModel) {
         )
     }
 
+    if (vm.canRisk) {
+        RisikoBanner(vm.risk, enabled = live, onToggle = { vm.risk = !vm.risk }, modifier = Modifier.enter(2))
+    }
+
     if (vm.buzzer && who == null) {
         val haptic = LocalHapticFeedback.current
         FlowRow(
-            Modifier.enter(3),
+            Modifier.fillMaxWidth().enter(3),
             maxItemsInEachRow = 2,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             vm.scores.indices.forEach { i ->
                 // Wer es bei diesem Song schon nicht wusste, ist ausgegraut.
-                val out = i in vm.out
-                Box(
+                val isOut = i in vm.out
+                val pColor = playerColor(i)
+                val interaction = remember { MutableInteractionSource() }
+                val shape = RoundedCornerShape(24.dp)
+                Row(
                     Modifier
                         .weight(1f)
-                        .height(72.dp)
-                        .graphicsLayer { alpha = if (out) 0.25f else 1f }
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(playerColor(i))
-                        .clickable(enabled = live && !out, role = Role.Button) {
+                        .height(82.dp)
+                        .pressScale(interaction)
+                        .graphicsLayer { alpha = if (isOut) 0.25f else 1f }
+                        .then(if (!isOut && live) Modifier.shadow(14.dp, shape, ambientColor = pColor, spotColor = pColor) else Modifier)
+                        .clip(shape)
+                        .background(Brush.verticalGradient(listOf(pColor, pColor.copy(alpha = 0.72f))))
+                        .background(Gloss)
+                        .border(2.dp, Color.White.copy(alpha = if (isOut) 0.1f else 0.45f), shape)
+                        .clickable(interaction, ripple(color = Color.White), enabled = live && !isOut, role = Role.Button) {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             vm.buzz(i)
-                        },
-                    contentAlignment = Alignment.Center,
+                        }
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(Brand.Night.copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val av = initial(vm, i)
+                        val emoji = av.any { it.code > 255 }
+                        Text(
+                            if (isOut) "✗" else av,
+                            color = if (!isOut && emoji) Color.Unspecified else Brand.Night,
+                            fontWeight = FontWeight.Black,
+                            fontSize = if (emoji) 20.sp else 17.sp,
+                        )
+                    }
                     Text(
                         vm.name(i),
+                        Modifier.weight(1f),
                         color = Brand.Night,
                         fontWeight = FontWeight.Black,
                         style = MaterialTheme.typography.titleMedium,
@@ -233,21 +280,38 @@ internal fun Turn(vm: GameViewModel) {
         }
     }
 
-    // Multiple Choice: Antippen loest gleich auf.
-    if (vm.choice && live) {
+    // Multiple Choice & Blitz: Antippen loest gleich auf. Im Blitz laeuft oben der Live-Punktebalken mit.
+    if (vm.anyChoice && live) {
+        if (vm.blitz) BlitzMeter(vm, Modifier.enter(3))
+        val letters = listOf("A", "B", "C", "D")
+        val badgeColors = listOf(Brand.Coral, Brand.Sun, Brand.Mint, Brand.Sky)
         Column(Modifier.fillMaxWidth().enter(3), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             vm.options.forEachIndexed { i, (title, artist) ->
-                Column(
+                val interaction = remember { MutableInteractionSource() }
+                val accent = badgeColors[i % badgeColors.size]
+                val shape = RoundedCornerShape(20.dp)
+                Row(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Brand.PanelHigh)
-                        .border(1.dp, Brand.Line, RoundedCornerShape(18.dp))
-                        .clickable(role = Role.Button) { vm.choose(i) }
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                        .pressScale(interaction)
+                        .clip(shape)
+                        .background(Brush.horizontalGradient(listOf(accent.copy(alpha = 0.14f), Brand.PanelHigh)))
+                        .border(1.5.dp, accent.copy(alpha = 0.55f), shape)
+                        .clickable(interaction, ripple(color = accent), role = Role.Button) { vm.choose(i) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Text(title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(artist, style = MaterialTheme.typography.bodySmall, color = Brand.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Box(
+                        Modifier.size(38.dp).clip(CircleShape).background(accent).background(Gloss),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(letters.getOrElse(i) { "${i + 1}" }, color = Brand.Night, fontFamily = Display, fontWeight = FontWeight.Black)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(artist, style = MaterialTheme.typography.bodySmall, color = Brand.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
@@ -265,19 +329,38 @@ internal fun Turn(vm: GameViewModel) {
 
     // Jahres-Duell: jeder tippt sein Jahr in sein Feld, verdeckt, damit beim Herumreichen keiner abschreibt.
     if (vm.duel && live) {
+        val readyCount = vm.scores.indices.count { vm.guesses[it]?.length == 4 }
+        PartyPill("🎯", "$readyCount von ${vm.scores.size} bereit", if (readyCount == vm.scores.size) Brand.Mint else Brand.Orange, Modifier.enter(3))
         vm.scores.indices.forEach { i ->
+            val done = vm.guesses[i]?.length == 4
             OutlinedTextField(
                 value = vm.guesses[i].orEmpty(),
                 onValueChange = { vm.guesses += i to it.filter(Char::isDigit).take(4) },
                 modifier = Modifier.fillMaxWidth().enter(3),
                 label = { Text("Jahr von ${vm.name(i)}") },
                 leadingIcon = { Avatar(initial(vm, i), playerColor(i), 32.dp) },
+                trailingIcon = if (done) {
+                    {
+                        Text(
+                            "✓ Bereit",
+                            Modifier.padding(end = 10.dp),
+                            color = Brand.Mint,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                } else {
+                    null
+                },
                 singleLine = true,
                 shape = RoundedCornerShape(18.dp),
                 visualTransformation = Hidden,
                 // "Weiter" springt ins naechste Feld.
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
-                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = playerColor(i), unfocusedBorderColor = Brand.Line),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = playerColor(i),
+                    unfocusedBorderColor = if (done) Brand.Mint.copy(alpha = 0.7f) else Brand.Line,
+                ),
             )
         }
     }
@@ -300,21 +383,15 @@ internal fun Turn(vm: GameViewModel) {
     // Hoeher/Tiefer: Die beiden Tipp-Knoepfe loesen auf.
     if (!vm.higher) {
         BigButton(
-            if (vm.choice) "Weiß nicht – auflösen" else "Auflösen",
+            if (vm.anyChoice) "Weiß nicht – auflösen" else "Auflösen",
             vm::reveal,
             Modifier.enter(3),
             enabled = live && (cards.isEmpty() || vm.slot != null),
         )
     }
-    // Intro und Cover: jede Stufe zeigt mehr und bringt 1 Punkt weniger.
+    // Intro und Cover: visuelle 4-Stufen-Leiste zeigt Fortschritt und verbleibende Punkte auf einen Blick.
     if (vm.stepped) {
-        val seconds = if (vm.snippet) " · ${SNIPPET_SECONDS[vm.step]} s" else ""
-        Text(
-            "Stufe ${vm.step + 1} von ${vm.stages.size}$seconds · ${points(vm.stepPoints(vm.step))}",
-            Modifier.enter(3),
-            color = Brand.Sun,
-            fontWeight = FontWeight.Bold,
-        )
+        StageTrack(vm, color, Modifier.enter(3))
         if (vm.step < vm.stages.lastIndex) {
             val next = points(vm.stepPoints(vm.step + 1))
             SoftButton(
@@ -377,19 +454,34 @@ internal fun Turn(vm: GameViewModel) {
                 }
             }
         }
-        Section("Zeitleiste von ${vm.name(vm.turn)}", Modifier.enter(5)) {
-            for (i in 0..cards.size) {
-                val stealers = vm.challenges.filterValues { it == i }.keys.joinToString("") { "  · Klau: ${vm.name(it)}" }
-                SlotButton(slotLabel(cards, i) + stealers, vm.slot == i, color) {
-                    val c = challenger
-                    if (c != null) {
-                        vm.challenge(c, i)
-                        challenger = null
-                    } else {
-                        vm.slot = i
+        Section("Zeitleiste von ${vm.name(vm.turn)} · 🪙 ${vm.tokens[vm.turn]}", Modifier.enter(5)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .drawBehind {
+                        val x = 22.dp.toPx()
+                        drawLine(
+                            Brush.verticalGradient(listOf(color.copy(alpha = 0.15f), color.copy(alpha = 0.7f), color.copy(alpha = 0.15f))),
+                            Offset(x, 16.dp.toPx()),
+                            Offset(x, size.height - 16.dp.toPx()),
+                            strokeWidth = 3.dp.toPx(),
+                        )
+                    },
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                for (i in 0..cards.size) {
+                    val stealers = vm.challenges.filterValues { it == i }.keys.joinToString("") { "  · Klau: ${vm.name(it)}" }
+                    SlotButton(slotLabel(cards, i) + stealers, vm.slot == i, color) {
+                        val c = challenger
+                        if (c != null) {
+                            vm.challenge(c, i)
+                            challenger = null
+                        } else {
+                            vm.slot = i
+                        }
                     }
+                    if (i < cards.size) TimelineCard(cards[i], color)
                 }
-                if (i < cards.size) TimelineCard(cards[i], color)
             }
         }
     }
@@ -451,23 +543,119 @@ private fun PlayersDialog(vm: GameViewModel, onClose: () -> Unit) {
 
 private fun points(n: Int) = if (n == 1) "1 Punkt" else "$n Punkte"
 
-// Cover-Modus: auf pixels x pixels verkleinert und ohne Glaetten gross gezogen, also in groben Bloecken.
-// Schrittweise halbieren, damit jeder Block der Durchschnitt seiner Flaeche ist und nicht ein zufaelliges Pixel daraus.
+// Cover-Modus: auf pixels x pixels verkleinert und ohne Glaetten gross gezogen, mit weichem Uebergang zur naechsten Stufe.
 @Composable
 private fun PixelCover(cover: ImageBitmap, pixels: Int, color: Color, modifier: Modifier) {
-    val small = remember(cover, pixels) {
-        var b = cover.asAndroidBitmap()
-        while (b.width / 2 >= pixels) b = Bitmap.createScaledBitmap(b, b.width / 2, b.height / 2, true)
-        Bitmap.createScaledBitmap(b, pixels, pixels, true).asImageBitmap()
-    }
     val shape = RoundedCornerShape(22.dp)
-    Image(
-        small,
-        contentDescription = "Verpixeltes Album-Cover",
-        modifier = modifier.aspectRatio(1f).shadow(28.dp, shape, ambientColor = color, spotColor = color).clip(shape),
-        contentScale = ContentScale.Crop,
-        filterQuality = FilterQuality.None,
-    )
+    Box(modifier.aspectRatio(1f).shadow(28.dp, shape, ambientColor = color, spotColor = color).clip(shape)) {
+        Crossfade(targetState = pixels, animationSpec = tween(350), label = "pixelStep") { px ->
+            val small = remember(cover, px) {
+                var b = cover.asAndroidBitmap()
+                while (b.width / 2 >= px) b = Bitmap.createScaledBitmap(b, b.width / 2, b.height / 2, true)
+                Bitmap.createScaledBitmap(b, px, px, true).asImageBitmap()
+            }
+            Image(
+                small,
+                contentDescription = "Verpixeltes Album-Cover",
+                modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+                contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.None,
+            )
+        }
+    }
+}
+
+// Visuelle 4-Stufen-Anzeige fuer Intro (1 s -> 15 s) und Cover (6 px -> 48 px).
+@Composable
+private fun StageTrack(vm: GameViewModel, color: Color, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        vm.stages.forEachIndexed { i, value ->
+            val active = i == vm.step
+            val passed = i < vm.step
+            val pts = vm.stepPoints(i)
+            val label = if (vm.snippet) "${value}s" else "St.${i + 1}"
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        when {
+                            active -> color.copy(alpha = 0.25f)
+                            passed -> Brand.Panel
+                            else -> Brand.PanelHigh
+                        },
+                    )
+                    .border(
+                        width = if (active) 2.dp else 1.dp,
+                        color = when {
+                            active -> color
+                            passed -> Brand.Line.copy(alpha = 0.4f)
+                            else -> Brand.Line
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    label,
+                    fontWeight = FontWeight.Black,
+                    color = when {
+                        active -> color
+                        passed -> Brand.Muted.copy(alpha = 0.5f)
+                        else -> Brand.Text
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    "${pts}P",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (active) Brand.Sun else Brand.Muted,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                )
+            }
+        }
+    }
+}
+
+// Blitz-Modus: schrumpfender Energiebalken fuer die 4 Geschwindigkeits-Stufen (4 -> 3 -> 2 -> 1 Punkt).
+@Composable
+private fun BlitzMeter(vm: GameViewModel, modifier: Modifier = Modifier) {
+    val fraction = (1f - vm.blitzElapsedMs / BLITZ_WINDOW_MS.toFloat()).coerceIn(0.06f, 1f)
+    val smooth by animateFloatAsState(fraction, tween(90), label = "blitzBar")
+    val tier = vm.blitzLivePoints
+    val tierColor = when (tier) {
+        4 -> Brand.Mint
+        3 -> Brand.Sun
+        2 -> Brand.Orange
+        else -> Brand.Coral
+    }
+    val winGain = signedPoints(vm.gain(vm.answering, tier))
+    val wrongLoss = signedPoints(if (vm.canRisk && vm.risk) RISK_PENALTY else BLITZ_WRONG)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("⚡ Jetzt richtig: $winGain", color = tierColor, fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.weight(1f))
+            Text("Falsch: $wrongLoss", color = Brand.Muted, style = MaterialTheme.typography.bodySmall)
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(14.dp)
+                .clip(CircleShape)
+                .background(Brand.PanelHigh)
+                .border(1.dp, Brand.Line, CircleShape),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(smooth)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(Brush.horizontalGradient(listOf(tierColor, Brand.Sun)))
+                    .background(Gloss),
+            )
+        }
+    }
 }
 
 @Composable

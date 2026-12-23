@@ -78,12 +78,34 @@ data class Round(
     val guesses: Map<Int, String> = emptyMap(),
     // Hoeher/Tiefer: Tipp des Spielers am Zug, true = neuer als der vorherige Song, null = nichts getippt
     val newer: Boolean? = null,
+    // Risiko-Wette ("Doppelt oder -2") fuer diesen Zug eingeschaltet
+    val risk: Boolean = false,
+    // Tatsaechlicher Effekt dieses Songs (bei CHAOS vor dem Song ausgewuerfelt)
+    val activeEffect: Effect = Effect.NONE,
+    // Blitz: beim Tippen eingefrorene Geschwindigkeits-Punkte (4..1)
+    val blitzPointsLocked: Int = 0,
 )
 
 class GameViewModel(app: Application) : AndroidViewModel(app) {
     var screen by mutableStateOf(Screen.SETUP)
         private set
     val names = mutableStateListOf("", "", "", "")
+    // Frei waehlbares Party-Emoji pro Spieler (Index wie names, "" = Anfangsbuchstabe).
+    val avatars = mutableStateListOf<String>()
+    fun avatar(i: Int) = avatars.getOrElse(i) { "" }
+    fun setAvatar(i: Int, icon: String) {
+        while (avatars.size <= i) avatars += ""
+        avatars[i] = icon
+        sound(Sfx.Sound.STEP)
+        saveSettings()
+    }
+    fun removeLastSetupPlayer() {
+        if (names.size <= 1) return
+        val last = names.lastIndex
+        names.removeAt(last)
+        if (last < avatars.size) avatars.removeAt(last)
+        if (last < playerModes.size) playerModes.removeAt(last)
+    }
     // Erst die festen PLAYLISTS, dahinter die eigenen (gespeichert in "settings").
     val playlists = mutableStateListOf<Pair<String, List<Long>>>()
     // Ausgewaehlte Playlists (Index in playlists); mehrere werden zusammengemischt.
@@ -98,6 +120,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     var effect by mutableStateOf(Effect.NONE)
     // Jeder 5. Song zaehlt doppelt (nicht im Hitster, da zaehlen Karten)
     var bonusRounds by mutableStateOf(true)
+    // Erlaubt dem Spieler am Zug, vor dem Aufloesen "Risiko" (Doppelt oder -2) zu setzen
+    var riskAllowed by mutableStateOf(true)
     // Nur die bekanntere Haelfte jeder Playlist (nach Deezer-Beliebtheit "rank")
     var hitsOnly by mutableStateOf(false)
     // Ansagen per Sprachausgabe: wer dran ist, wer gewinnt
@@ -126,11 +150,17 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     val hitster get() = mode == Mode.HITSTER
     val buzzer get() = mode == Mode.BUZZER
     val choice get() = playMode == Mode.CHOICE
+    val blitz get() = playMode == Mode.BLITZ
+    val anyChoice get() = choice || blitz
     val duel get() = mode == Mode.DUEL
     val snippet get() = playMode == Mode.SNIPPET
     val pixel get() = playMode == Mode.PIXEL
     val survival get() = mode == Mode.SURVIVAL
     val higher get() = mode == Mode.HIGHER || survival
+    // Blitz: verstrichene Zeit seit Musikstart (0..BLITZ_WINDOW_MS), steuert den schrumpfenden Punktebalken
+    var blitzElapsedMs by mutableStateOf(0L)
+        private set
+    val blitzLivePoints get() = blitzTier(blitzElapsedMs)
     // Survival: laengste Serie aller Spiele, gespeichert in "settings"
     var record by mutableStateOf(0)
         private set
@@ -155,6 +185,16 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         get() = round.guesses
         set(v) { round = round.copy(guesses = v) }
     val newer get() = round.newer
+    val activeEffect get() = round.activeEffect
+    val blitzPointsLocked get() = round.blitzPointsLocked
+    // Risiko geht in allen Zug-Modi mit Punkten (nicht Hitster, Survival, Buzzer oder Duell).
+    val canRisk get() = riskAllowed && answering != null && !hitster && !survival && !buzzer && !duel
+    var risk: Boolean
+        get() = round.risk
+        set(v) {
+            round = round.copy(risk = v)
+            sound(if (v) Sfx.Sound.RISIKO else Sfx.Sound.STEP)
+        }
     // Hoeher/Tiefer: Vergleichssong fuer den ersten Song, solange noch keiner gewertet ist
     private var firstCard by mutableStateOf<Card?>(null)
     val buzzed get() = round.buzzed
@@ -217,6 +257,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private var job: Job? = null
     private var timer: Job? = null
     private var clipWatch: Job? = null
+    private var blitzWatch: Job? = null
     private var prefetch: Job? = null
     private var nextCover: Pair<Long, ImageBitmap?>? = null
     // "_mb": neuer Cache, damit alte reine Gemini-Jahre nicht ueber MusicBrainz gewinnen.
@@ -258,6 +299,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             names.clear()
             for (i in 0 until savedNames.length()) names += savedNames.getString(i)
         }
+        val savedAvatars = JSONArray(settings.getString("avatars", "[]"))
+        for (i in 0 until savedAvatars.length()) avatars += savedAvatars.getString(i)
         // "playlist": einzelne Playlist von vor dem Mischen
         chosen = (settings.getString("chosen", null)?.split(',')?.mapNotNull { it.toIntOrNull() } ?: listOf(settings.getInt("playlist", 0)))
             .filter { it in playlists.indices }.toSet().ifEmpty { setOf(0) }
@@ -272,6 +315,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         // "vocals": Einstellung von vor den Effekten
         effect = Effect.valueOf(settings.getString("effect", null) ?: if (settings.getBoolean("vocals", true)) "NONE" else "NO_VOCALS")
         bonusRounds = settings.getBoolean("bonus", bonusRounds)
+        riskAllowed = settings.getBoolean("risk_allowed", riskAllowed)
         hitsOnly = settings.getBoolean("hits", hitsOnly)
         speech = settings.getBoolean("speech", speech)
         stats = loadStats()
@@ -314,6 +358,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private fun saveSettings() {
         settings.edit()
             .putString("names", JSONArray(names.toList()).toString())
+            .putString("avatars", JSONArray(avatars.toList()).toString())
             .putString("chosen", chosen.joinToString(","))
             .putInt("target", target)
             .putInt("max_rounds", maxRounds)
@@ -324,6 +369,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             .putInt("clip", clip)
             .putString("effect", effect.name)
             .putBoolean("bonus", bonusRounds)
+            .putBoolean("risk_allowed", riskAllowed)
             .putBoolean("hits", hitsOnly)
             .putBoolean("speech", speech)
             .apply()
@@ -483,11 +529,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun reveal() {
         timer?.cancel()
+        blitzWatch?.cancel()
         undo = null
         screen = Screen.REVEAL
         // Mit Effekt lief der Song verfremdet, im Cover-Modus noch gar nicht - beim Aufloesen kommt er im Original.
         val s = song
-        if ((effect != Effect.NONE || pixel) && s != null) {
+        if ((activeEffect != Effect.NONE || pixel) && s != null) {
             stopMusic()
             play(s.preview, null)
         } else if (snippet || clip > 0) {
@@ -503,6 +550,19 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private fun startTimer() {
         remaining = countdown
         runTimer()
+    }
+
+    // Blitz: tickt ab dem Ende des 3-2-1 in 80-ms-Schritten bis 12 s fuer den flüssigen Live-Punktebalken (4 -> 1).
+    private fun startBlitzClock() {
+        blitzWatch?.cancel()
+        blitzElapsedMs = 0L
+        if (!blitz) return
+        blitzWatch = viewModelScope.launch {
+            while (blitzElapsedMs < BLITZ_WINDOW_MS) {
+                delay(80)
+                if (!stopped && ready) blitzElapsedMs = (blitzElapsedMs + 80).coerceAtMost(BLITZ_WINDOW_MS)
+            }
+        }
     }
 
     // Zaehlt nur, solange die App im Vordergrund ist (wie die Musik) und die Hoerprobe geladen (Cover-Modus hat keine).
@@ -552,6 +612,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     // Intro und Cover: naechste Stufe, der Countdown beginnt neu. Intro: Die Hoerprobe laeuft nochmal von vorn und laenger.
     fun nextStep() {
         if (step == stages.lastIndex) return
+        sound(Sfx.Sound.STEP)
         round = round.copy(step = step + 1)
         if (snippet) replay()
         startTimer()
@@ -700,9 +761,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     val streaks get() = game.streaks
 
-    // So viel bringt "Weiter" dem Spieler fuer points: in der Bonusrunde doppelt, dazu ggf. der Serien-Bonus.
-    fun gain(player: Int?, points: Int): Int {
-        val p = if (bonus) 2 * points else points
+    // So viel bringt "Weiter" dem Spieler fuer points: Bonusrunde, ggf. Risiko und Serien-Bonus.
+    fun gain(player: Int?, points: Int, withRisk: Boolean = canRisk && risk): Int {
+        val p = applyModifiers(points, bonus, withRisk)
         return p + (player?.let { game.streakBonus(it, p) } ?: 0)
     }
 
@@ -718,13 +779,22 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     // exact = Jahr genau getroffen (fuer die Highlights).
     fun score(points: Int, exact: Boolean = false) {
         val p = answering
-        val next = game.scored(currentCard(), p, if (bonus) 2 * points else points, buzzer = buzzer, exact = exact)
+        val usedRisk = canRisk && risk
+        val modified = applyModifiers(points, bonus, usedRisk)
+        val next = game.scored(
+            currentCard(),
+            p,
+            modified,
+            buzzer = buzzer,
+            exact = exact,
+            riskWon = usedRisk && points > 0,
+        )
         commit(next, if (p != null) mapOf(p to (points > 0)) else emptyMap())
     }
 
-    // Multiple Choice: Antwort tippen loest gleich auf.
+    // Multiple Choice & Blitz: Antwort tippen friert die Blitz-Punkte ein und loest gleich auf.
     fun choose(i: Int) {
-        round = round.copy(picked = i)
+        round = round.copy(picked = i, blitzPointsLocked = blitzLivePoints)
         reveal()
     }
 
@@ -799,6 +869,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         return {
             job?.cancel()
             timer?.cancel()
+            blitzWatch?.cancel()
             stopMusic()
             game = oldGame
             round = oldRound
@@ -828,6 +899,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
         job?.cancel()
         timer?.cancel()
+        blitzWatch?.cancel()
         stopMusic()
         releaseFocus()
         clearGame()
@@ -880,6 +952,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (names.size <= 1) return
         val answeringNow = i == answering
         names.removeAt(i)
+        if (i < avatars.size) avatars.removeAt(i)
         if (i < playerModes.size) playerModes.removeAt(i)
         game = game.without(i)
         fun shift(p: Int) = if (p > i) p - 1 else p
@@ -959,8 +1032,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     // announce = neuer Zug (nicht bei "Anderer Song"): Ansage, wer dran ist, waehrend der Song laedt.
     private suspend fun loadSong(announce: Boolean = false) {
         timer?.cancel()
+        blitzWatch?.cancel()
         stopMusic()
         intro = 0
+        blitzElapsedMs = 0L
         round = Round()
         if (announce) {
             say(listOfNotNull("${name(turn)} ist dran.".takeIf { !buzzer && !duel }, "Alle schätzen!".takeIf { duel }, "Bonusrunde!".takeIf { bonus }, "Stechen!".takeIf { tiebreak }).joinToString(" "))
@@ -974,8 +1049,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         // Cover-Modus: Ohne Cover gibt es nichts zu raten. Musik erst beim Aufloesen, also auch kein Effekt.
         // ponytail: Sampler-Cover verraten den Kuenstler nicht, dann hilft "Anderer Song"; Filter, falls es oft vorkommt.
         val image = if (pixel) loadCover() ?: throw IOException("Kein Cover - nimm einen anderen Song") else null
-        val wav = if (pixel || effect == Effect.NONE || effect == Effect.CHIPMUNK) null else withEffect(s.preview)
-        if (choice) {
+        val chosenEffect = when {
+            pixel -> Effect.NONE
+            effect == Effect.CHAOS -> CHAOS_EFFECTS.random()
+            else -> effect
+        }
+        val nativeSpeed = chosenEffect == Effect.CHIPMUNK || chosenEffect == Effect.SLOW
+        val wav = if (pixel || chosenEffect == Effect.NONE || nativeSpeed) null else withEffect(s.preview, chosenEffect)
+        if (anyChoice) {
             // Falsche Antworten: 3 andere Songs aus derselben Playlist, gleichzeitig geholt. Doppelte gibt es
             // nicht, das Deck ist beim Start nach Kuenstler und Titel bereinigt.
             val others = coroutineScope {
@@ -992,17 +1073,18 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             val all = (others + s).shuffled()
             round = round.copy(options = all.map { it.title to it.artist }, rightOption = all.indexOf(s))
         }
-        round = round.copy(song = s, cover = image)
-        if (!pixel) play(s.preview, wav, chipmunk = effect == Effect.CHIPMUNK) // laedt schon waehrend des 3-2-1
+        round = round.copy(song = s, cover = image, activeEffect = chosenEffect)
+        if (!pixel) play(s.preview, wav, speedEffect = chosenEffect) // laedt schon waehrend des 3-2-1
         // 3-2-1 vor jedem Song, fuer die Spannung. Musik und Rate-Countdown starten erst danach.
         for (n in 3 downTo 1) {
             intro = n
-            sound(Sfx.Sound.COUNT)
+            sound(if (n == 3 && bonus) Sfx.Sound.BONUS else Sfx.Sound.COUNT)
             delay(1000)
         }
         intro = 0
         startIfReady()
         startTimer()
+        startBlitzClock()
         // Jahr und Cover laden waehrend der Song laeuft, damit beim Aufloesen alles da ist.
         lookupYear(s)
         if (cover == null) loadCover()?.let { round = round.copy(cover = it) }
@@ -1010,9 +1092,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // Klappt der Effekt nicht (z.B. Decoder-Fehler), laeuft der Song eben normal.
-    private suspend fun withEffect(url: String) = withContext(Dispatchers.IO) {
+    private suspend fun withEffect(url: String, chosen: Effect) = withContext(Dispatchers.IO) {
         try {
-            effectWav(url, effect)
+            effectWav(url, chosen)
         } catch (e: Exception) {
             Log.w("SongQuiz", "Effekt fehlgeschlagen, spiele normal", e)
             null
@@ -1177,15 +1259,19 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // wav = Hoerprobe mit Effekt aus dem Speicher, sonst wird url gestreamt. chipmunk = schneller und hoeher.
-    private fun play(url: String, wav: ByteArray?, chipmunk: Boolean = false) {
+    // wav = Hoerprobe mit Effekt aus dem Speicher, sonst wird url gestreamt. CHIPMUNK / SLOW aendern Tempo & Tonhoehe direkt.
+    private fun play(url: String, wav: ByteArray?, speedEffect: Effect = Effect.NONE) {
         ready = false
         takeFocus()
         player = MediaPlayer().apply {
             setAudioAttributes(musicAttributes)
             if (wav != null) setDataSource(BytesSource(wav)) else setDataSource(url)
             // Vor prepare setzen: Danach wuerde es die Wiedergabe sofort starten, auch waehrend des 3-2-1.
-            if (chipmunk) playbackParams = PlaybackParams().setSpeed(1.25f).setPitch(1.6f)
+            when (speedEffect) {
+                Effect.CHIPMUNK -> playbackParams = PlaybackParams().setSpeed(1.25f).setPitch(1.6f)
+                Effect.SLOW -> playbackParams = PlaybackParams().setSpeed(0.78f).setPitch(0.70f)
+                else -> {}
+            }
             setOnPreparedListener {
                 // Kurze Hoerprobe an zufaelliger Stelle, damit es nicht immer das Intro ist. Intro, Cover und Aufloesen: ab Anfang.
                 clipStart = if (clip > 0 && !stepped && screen == Screen.TURN) Random.nextInt((it.duration - clip * 1000).coerceAtLeast(1)) else 0

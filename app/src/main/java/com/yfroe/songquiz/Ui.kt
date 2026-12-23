@@ -259,7 +259,7 @@ private fun DrawScope.glow(color: Color, center: Offset, radius: Float, alpha: F
 
 // Knoepfe geben beim Druecken leicht nach und federn zurueck. Gehoert vor clip/background, damit alles mitschrumpft.
 @Composable
-private fun Modifier.pressScale(interaction: MutableInteractionSource): Modifier {
+internal fun Modifier.pressScale(interaction: MutableInteractionSource): Modifier {
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.95f else 1f, spring(dampingRatio = 0.5f), label = "press")
     return graphicsLayer {
@@ -275,7 +275,7 @@ val Gloss = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color
 private val SoftFill = Brush.verticalGradient(listOf(Color(0xFF2E2E46), Brand.PanelHigh))
 private val SoftEdge = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.04f)))
 
-// Schallplatte wie im App-Icon. Dreht sich, solange Musik laeuft; optional mit Countdown-Ring.
+// Schallplatte wie im App-Icon. Dreht sich, solange Musik laeuft; mit reaktivem Radial-Spektrum, Countdown-Ring und Tonarm.
 @Composable
 fun Vinyl(
     spinning: Boolean,
@@ -283,8 +283,10 @@ fun Vinyl(
     modifier: Modifier = Modifier,
     progress: Float? = null,
     warn: Boolean = false,
+    hot: Boolean = false,
     label: String = "?",
     tonearm: Boolean = false,
+    onClick: (() -> Unit)? = null,
 ) {
     val angle = remember { Animatable(0f) }
     LaunchedEffect(spinning) {
@@ -293,32 +295,88 @@ fun Vinyl(
             angle.animateTo(angle.value + 360f, tween(2400, easing = LinearEasing))
         }
     }
-    val pulse = rememberInfiniteTransition(label = "pulse").animateFloat(
+    val infinite = rememberInfiniteTransition(label = "vinyl")
+    val pulse = infinite.animateFloat(
         initialValue = 1f,
-        targetValue = 1.04f,
+        targetValue = 1.045f,
         animationSpec = infiniteRepeatable(tween(420), RepeatMode.Reverse),
         label = "pulse",
     )
+    // Laufende Phase fuer das 36-Balken-Spektrum rund um die Platte und aufsteigende Tonarm-Noten.
+    val wave = infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing)),
+        label = "wave",
+    )
+    val noteFlow = infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing)),
+        label = "noteFlow",
+    )
     val ring by animateFloatAsState(progress ?: 0f, tween(950, easing = LinearEasing), label = "ring")
-    // Leuchten in der Labelfarbe, solange die Platte laeuft, im Takt des Pulses.
-    val halo by animateFloatAsState(if (spinning) 1f else 0f, tween(600), label = "halo")
+    // Leuchten und Spektrum fahren weich hoch, sobald Musik laeuft.
+    val halo by animateFloatAsState(if (spinning) 1f else 0f, tween(500), label = "halo")
     val measurer = rememberTextMeasurer()
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier
             .aspectRatio(1f)
+            .then(if (onClick != null) Modifier.pressScale(interaction) else Modifier)
             .graphicsLayer {
-                if (warn) {
-                    scaleX = pulse.value
-                    scaleY = pulse.value
+                if (warn || hot) {
+                    val s = if (warn) pulse.value else 1f + (pulse.value - 1f) * 0.6f
+                    scaleX = s
+                    scaleY = s
                 }
             }
             .drawBehind {
                 if (halo > 0f) {
-                    val r = size.minDimension * 0.66f
-                    val alpha = halo * (0.30f + 4f * (pulse.value - 1f)) // pulse: 1..1.04
-                    drawCircle(Brush.radialGradient(listOf(labelColor.copy(alpha = alpha), Color.Transparent), center, r), r)
+                    val glowColor = when {
+                        warn -> Brand.Wrong
+                        hot -> Brand.Sun
+                        else -> labelColor
+                    }
+                    val r = size.minDimension * 0.68f
+                    val alpha = halo * (0.32f + 4f * (pulse.value - 1f))
+                    drawCircle(Brush.radialGradient(listOf(glowColor.copy(alpha = alpha), Color.Transparent), center, r), r)
+
+                    // 36-Balken-Club-Spektrum strahlenfoermig um die Schallplatte (ohne Mikrofon-Berechtigung).
+                    val bars = 36
+                    val innerR = size.minDimension * (if (progress != null) 0.415f else 0.485f)
+                    val maxBar = size.minDimension * (if (progress != null) 0.065f else 0.085f)
+                    val barStroke = (size.minDimension * 0.016f).coerceAtLeast(3f)
+                    for (i in 0 until bars) {
+                        val theta = (i.toFloat() / bars) * (2 * PI).toFloat()
+                        val w1 = 0.5f + 0.5f * sin(wave.value * 3f + i * 0.52f)
+                        val w2 = 0.5f + 0.5f * sin(wave.value * 5f - i * 0.85f)
+                        val w3 = 0.5f + 0.5f * cos(wave.value * 2f + i * 1.15f)
+                        val energy = (0.22f + 0.78f * (w1 * 0.45f + w2 * 0.35f + w3 * 0.20f)) * halo
+                        val len = maxBar * energy
+                        val dir = Offset(cos(theta), sin(theta))
+                        val c = when {
+                            warn -> Brand.Wrong
+                            hot -> if (i % 2 == 0) Brand.Sun else Brand.Coral
+                            else -> Brand.Rainbow[i % Brand.Rainbow.size]
+                        }
+                        drawLine(
+                            color = c.copy(alpha = (0.45f + 0.5f * energy) * halo),
+                            start = center + dir * innerR,
+                            end = center + dir * (innerR + len),
+                            strokeWidth = barStroke,
+                            cap = StrokeCap.Round,
+                        )
+                    }
                 }
-            },
+            }
+            .then(
+                if (onClick != null) {
+                    Modifier.clip(CircleShape).clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (progress != null) {
@@ -328,7 +386,11 @@ fun Vinyl(
                 val arcSize = Size(size.width - stroke, size.height - stroke)
                 drawArc(Color.White.copy(alpha = 0.08f), 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
                 drawArc(
-                    brush = if (warn) SolidColor(Brand.Wrong) else Brush.sweepGradient(listOf(Brand.Sun, Brand.Coral, Brand.Sun)),
+                    brush = when {
+                        warn -> SolidColor(Brand.Wrong)
+                        hot -> Brush.sweepGradient(listOf(Brand.Sun, Brand.Orange, Brand.Coral, Brand.Sun))
+                        else -> Brush.sweepGradient(listOf(Brand.Sun, Brand.Coral, Brand.Pink, Brand.Sun))
+                    },
                     startAngle = -90f,
                     sweepAngle = 360f * ring,
                     useCenter = false,
@@ -340,20 +402,26 @@ fun Vinyl(
         }
         val disc = Modifier
             .fillMaxSize()
-            .padding(if (progress != null) 20.dp else 0.dp)
+            .padding(if (progress != null) 22.dp else 0.dp)
         Canvas(disc.graphicsLayer { rotationZ = angle.value }) {
-            drawRecord(labelColor)
+            drawRecord(if (hot) Brand.Sun else labelColor)
             val r = size.minDimension / 2
             val text = measurer.measure(label, TextStyle(fontSize = (r * 0.42f).toSp(), fontWeight = FontWeight.Black, color = Brand.Night))
             drawText(text, topLeft = Offset(center.x - text.size.width / 2, center.y - text.size.height / 2))
         }
-        // Lichtreflex dreht nicht mit, so sieht die Drehung echt aus.
+        // Lichtreflex + dezenter Regenbogen-Schimmer drehen nicht mit, so sieht die Drehung echt aus.
         Canvas(disc) {
             drawCircle(
                 Brush.sweepGradient(
                     listOf(
-                        Color.Transparent, Color.White.copy(alpha = 0.10f), Color.Transparent, Color.Transparent,
-                        Color.White.copy(alpha = 0.06f), Color.Transparent, Color.Transparent,
+                        Color.Transparent,
+                        Color.White.copy(alpha = 0.11f),
+                        Brand.Sky.copy(alpha = 0.05f * halo),
+                        Color.Transparent,
+                        Color.Transparent,
+                        Color.White.copy(alpha = 0.07f),
+                        Brand.Pink.copy(alpha = 0.05f * halo),
+                        Color.Transparent,
                     ),
                 ),
                 size.minDimension / 2,
@@ -362,7 +430,24 @@ fun Vinyl(
         if (tonearm) {
             // Wie beim Plattenspieler: Der Arm liegt neben der Platte und schwenkt auf die Rillen, solange Musik laeuft.
             val arm by animateFloatAsState(if (spinning) 20f else -10f, spring(dampingRatio = 0.6f, stiffness = 60f), label = "arm")
-            Canvas(Modifier.fillMaxSize()) { drawTonearm(arm) }
+            Canvas(Modifier.fillMaxSize()) {
+                drawTonearm(arm)
+                // Kleine leuchtende Noten steigen von der Nadelspitze auf, solange die Platte spielt.
+                if (halo > 0.05f) {
+                    val needle = Offset(size.width * 0.70f, size.height * 0.66f)
+                    for (k in 0..2) {
+                        val p = (noteFlow.value + k / 3f) % 1f
+                        val note = measurer.measure(
+                            if (k % 2 == 0) "♪" else "♫",
+                            TextStyle(fontSize = (13 + k * 3).sp, fontWeight = FontWeight.Bold),
+                        )
+                        val nx = needle.x + sin(p * 5f + k) * 14.dp.toPx() + p * 10.dp.toPx()
+                        val ny = needle.y - p * 54.dp.toPx()
+                        val a = halo * sin(p * PI.toFloat()).coerceIn(0f, 1f) * 0.85f
+                        drawText(note, Brand.Rainbow[(k * 2) % Brand.Rainbow.size], Offset(nx, ny), alpha = a)
+                    }
+                }
+            }
         }
     }
 }
@@ -403,21 +488,22 @@ private fun DrawScope.drawRecord(labelColor: Color) {
 @Composable
 fun Equalizer(active: Boolean, color: Color, modifier: Modifier = Modifier) {
     val transition = rememberInfiniteTransition(label = "eq")
-    val bars = List(4) { i ->
+    val bars = List(5) { i ->
         transition.animateFloat(
-            initialValue = 0.2f,
+            initialValue = 0.18f,
             targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(260 + i * 110, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            animationSpec = infiniteRepeatable(tween(230 + (i * 97) % 240, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "bar$i",
         )
     }
-    Canvas(modifier.size(26.dp, 22.dp)) {
-        val w = size.width / (bars.size * 2 - 1)
+    val palette = listOf(color, Brand.Sun, Brand.Mint, Brand.Sky, Brand.Pink)
+    Canvas(modifier.size(32.dp, 24.dp)) {
+        val w = size.width / (bars.size * 1.85f - 0.85f)
         bars.forEachIndexed { i, bar ->
             val h = size.height * (if (active) bar.value else 0.2f)
-            // Erster Balken in der Spielerfarbe, die anderen bunt.
-            val c = if (i == 0) color else listOf(Brand.Sun, Brand.Mint, Brand.Sky)[i - 1]
-            drawRoundRect(c, Offset(i * 2 * w, size.height - h), Size(w, h), CornerRadius(w / 2))
+            val c = palette[i % palette.size]
+            val x = i * 1.85f * w
+            drawRoundRect(c, Offset(x, size.height - h), Size(w, h), CornerRadius(w / 2))
         }
     }
 }
@@ -546,16 +632,19 @@ fun Section(title: String, modifier: Modifier = Modifier, content: @Composable C
 }
 
 @Composable
-fun Avatar(letter: String, color: Color, size: Dp, ring: Boolean = false) {
+fun Avatar(letter: String, color: Color, size: Dp, ring: Boolean = false, onClick: (() -> Unit)? = null) {
     // ring: Wer dran ist oder gewonnen hat, bekommt einen kreisenden Regenbogenring.
     val spin = if (ring) {
         rememberInfiniteTransition(label = "ring").animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(2500, easing = LinearEasing)), label = "ring")
     } else {
         null
     }
+    val emoji = letter.any { it.code > 255 }
+    val interaction = remember { MutableInteractionSource() }
     Box(
         Modifier
             .size(size)
+            .then(if (onClick != null) Modifier.pressScale(interaction) else Modifier)
             .then(
                 if (spin != null) {
                     Modifier
@@ -571,10 +660,120 @@ fun Avatar(letter: String, color: Color, size: Dp, ring: Boolean = false) {
             )
             .clip(CircleShape)
             .background(Brush.linearGradient(listOf(color, color.copy(alpha = 0.7f))))
-            .background(Gloss),
+            .background(Gloss)
+            .then(if (onClick != null) Modifier.clickable(interaction, ripple(), role = Role.Button, onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        Text(letter, color = Brand.Night, fontFamily = Display, fontWeight = FontWeight.Black, fontSize = (size.value * 0.38f).sp)
+        Text(
+            letter,
+            color = if (emoji) Color.Unspecified else Brand.Night,
+            fontFamily = if (emoji) null else Display,
+            fontWeight = FontWeight.Black,
+            fontSize = (size.value * (if (emoji) 0.48f else 0.38f)).sp,
+        )
+    }
+}
+
+// Leuchtendes Status-Banner fuer Bonusrunde, Stechen, Serien oder Zufalls-Effekt.
+@Composable
+fun PartyPill(icon: String, text: String, color: Color, modifier: Modifier = Modifier) {
+    val pulse = rememberInfiniteTransition(label = "pillPulse")
+        .animateFloat(0.65f, 1f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pillPulse")
+    val shape = CircleShape
+    Row(
+        modifier
+            .clip(shape)
+            .background(Brush.horizontalGradient(listOf(color.copy(alpha = 0.22f), Brand.PanelHigh.copy(alpha = 0.9f))))
+            .border(1.5.dp, color.copy(alpha = pulse.value), shape)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(icon, fontSize = 15.sp)
+        Text(text, color = color, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+// Interaktiver Risiko-Schalter: Doppelt punkten oder 2 Punkte verlieren.
+@Composable
+fun RisikoBanner(active: Boolean, enabled: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+    val interaction = remember { MutableInteractionSource() }
+    val scale by animateFloatAsState(if (active) 1.03f else 1f, spring(dampingRatio = 0.45f), label = "riskScale")
+    val spin = if (active) {
+        rememberInfiniteTransition(label = "riskSpin")
+            .animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(2200, easing = LinearEasing)), label = "riskSpin")
+    } else {
+        null
+    }
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .pressScale(interaction)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                alpha = if (enabled) 1f else 0.4f
+            }
+            .then(if (active) Modifier.shadow(16.dp, shape, ambientColor = Brand.Sun, spotColor = Brand.Coral) else Modifier)
+            .clip(shape)
+            .background(
+                if (active) {
+                    Brush.horizontalGradient(listOf(Brand.Orange.copy(alpha = 0.30f), Brand.Coral.copy(alpha = 0.28f), Brand.PanelHigh))
+                } else {
+                    Brush.horizontalGradient(listOf(Brand.PanelHigh, Brand.Panel))
+                },
+            )
+            .drawWithContent {
+                drawContent()
+                if (spin != null) {
+                    val r = size.maxDimension / 2
+                    val dir = Offset(cos(spin.value) * r, sin(spin.value) * r)
+                    drawRoundRect(
+                        Brush.linearGradient(listOf(Brand.Sun, Brand.Coral, Brand.Orange, Brand.Sun), center - dir, center + dir),
+                        cornerRadius = CornerRadius(20.dp.toPx()),
+                        style = Stroke(2.5.dp.toPx()),
+                    )
+                } else {
+                    drawRoundRect(
+                        Brand.Line,
+                        cornerRadius = CornerRadius(20.dp.toPx()),
+                        style = Stroke(1.dp.toPx()),
+                    )
+                }
+            }
+            .toggleable(active, interactionSource = interaction, indication = ripple(), enabled = enabled, role = Role.Switch) { onToggle() }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("🎲", fontSize = 24.sp)
+        Column(Modifier.weight(1f)) {
+            Text(
+                if (active) "RISIKO AKTIV · Punkte ×2!" else "Risiko wagen?",
+                color = if (active) Brand.Sun else Brand.Text,
+                fontWeight = FontWeight.Black,
+            )
+            Text(
+                if (active) "Bei 0 Punkten gibt es −2 Abzug" else "Doppelte Punkte – oder −2 ohne Treffer",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (active) Brand.Text else Brand.Muted,
+            )
+        }
+        Box(
+            Modifier
+                .clip(CircleShape)
+                .background(if (active) Brand.Sun else Brand.PanelHigh)
+                .border(1.dp, if (active) Brand.Sun else Brand.Line, CircleShape)
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+        ) {
+            Text(
+                if (active) "×2 AN" else "×2",
+                color = if (active) Brand.Night else Brand.Sun,
+                fontWeight = FontWeight.Black,
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
     }
 }
 

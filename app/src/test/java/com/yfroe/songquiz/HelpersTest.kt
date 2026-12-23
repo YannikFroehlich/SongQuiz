@@ -129,6 +129,18 @@ class HelpersTest {
         val out = muffle(mixed, rate).drop(rate / 2)
         assertTrue(out.maxOf { kotlin.math.abs(it.toInt()) } > 25000)
         assertTrue(out.zipWithNext { a, b -> kotlin.math.abs(b - a) }.max() < 600)
+
+        // Zerhackt: die ersten 140 ms sind da (mit weicher Flanke), danach bis 350 ms komplette Stille.
+        val constant = ShortArray(rate) { 12000 }
+        val chopped = applyEffect(constant, 1, rate, Effect.STUTTER)!!
+        assertEquals(0, chopped[0].toInt()) // Rampe beginnt bei 0, kein Knacksen
+        assertEquals(12000, chopped[(0.07 * rate).toInt()].toInt()) // Mitte des Schnipsels: voller Pegel
+        assertEquals(0, chopped[(0.20 * rate).toInt()].toInt()) // Pause zwischen zwei Schnipseln
+        assertEquals(12000, chopped[(0.42 * rate).toInt()].toInt()) // naechster Schnipsel wieder voll da
+
+        assertNull(applyEffect(stereo, 2, rate, Effect.SLOW))
+        assertNull(applyEffect(stereo, 2, rate, Effect.CHAOS))
+        assertTrue(CHAOS_EFFECTS.none { it == Effect.NONE || it == Effect.CHAOS })
     }
 
     @Test

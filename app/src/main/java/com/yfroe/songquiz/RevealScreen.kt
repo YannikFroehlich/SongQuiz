@@ -95,7 +95,7 @@ internal fun Reveal(vm: GameViewModel) {
     ) {
         when {
             vm.hitster -> HitsterResult(vm)
-            vm.choice -> ChoiceResult(vm)
+            vm.anyChoice -> ChoiceResult(vm)
             vm.duel -> DuelResult(vm)
             vm.stepped -> StepResult(vm)
             vm.higher -> HigherResult(vm)
@@ -109,7 +109,7 @@ internal fun Reveal(vm: GameViewModel) {
     Scoreboard(vm, Modifier.enter(5))
 }
 
-// Die Schallplatte dreht sich um und wird zum Album-Cover.
+// Die Schallplatte dreht sich um, wird zum Album-Cover, und dahinter gleitet eine drehende Vinyl-Scheibe aus der Huelle.
 @Composable
 private fun FlipCover(song: Song, vm: GameViewModel, color: Color) {
     val flip = remember(song) { Animatable(0f) }
@@ -117,46 +117,70 @@ private fun FlipCover(song: Song, vm: GameViewModel, color: Color) {
         delay(150)
         flip.animateTo(180f, tween(800, easing = FastOutSlowInEasing))
     }
-    Box(
-        Modifier
-            .size(if (isLandscape()) 180.dp else 240.dp)
-            .graphicsLayer {
-                rotationY = flip.value
-                cameraDistance = 14f * density
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        if (flip.value < 90f) {
-            Vinyl(spinning = false, labelColor = color, modifier = Modifier.fillMaxSize())
-        } else {
-            val shape = RoundedCornerShape(22.dp)
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { rotationY = 180f }
-                    .shadow(28.dp, shape, ambientColor = color, spotColor = color)
-                    .clip(shape)
-                    .background(Brand.PanelHigh),
-                contentAlignment = Alignment.Center,
-            ) {
-                val cover = vm.cover
-                if (cover != null) {
-                    Image(cover, contentDescription = "Album-Cover", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                } else {
-                    Vinyl(spinning = false, labelColor = color, modifier = Modifier.fillMaxSize(0.7f), label = "♪")
+    val sleeveSize = if (isLandscape()) 180.dp else 232.dp
+    val peek by animateFloatAsState(
+        if (flip.value >= 170f && vm.playing) 0.25f else 0f,
+        spring(dampingRatio = 0.6f, stiffness = 85f),
+        label = "vinylPeek",
+    )
+    Box(contentAlignment = Alignment.Center) {
+        if (peek > 0.01f) {
+            Vinyl(
+                spinning = vm.playing,
+                labelColor = color,
+                modifier = Modifier
+                    .size(sleeveSize * 0.92f)
+                    .graphicsLayer { translationX = sleeveSize.toPx() * peek },
+                label = "♪",
+            )
+        }
+        Box(
+            Modifier
+                .size(sleeveSize)
+                .graphicsLayer {
+                    rotationY = flip.value
+                    cameraDistance = 14f * density
+                    translationX = -sleeveSize.toPx() * peek * 0.28f
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (flip.value < 90f) {
+                Vinyl(spinning = false, labelColor = color, modifier = Modifier.fillMaxSize())
+            } else {
+                val shape = RoundedCornerShape(22.dp)
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { rotationY = 180f }
+                        .shadow(28.dp, shape, ambientColor = color, spotColor = color)
+                        .clip(shape)
+                        .background(Brand.PanelHigh),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val cover = vm.cover
+                    if (cover != null) {
+                        Image(cover, contentDescription = "Album-Cover", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    } else {
+                        Vinyl(spinning = false, labelColor = color, modifier = Modifier.fillMaxSize(0.7f), label = "♪")
+                    }
                 }
             }
         }
     }
 }
 
+private fun eraBadge(year: Int) = "${if (year < 2000) (year / 10 * 10) % 100 else year / 10 * 10}er"
+
 @Composable
 private fun YearDisplay(vm: GameViewModel, song: Song, modifier: Modifier) {
     var editing by remember(song) { mutableStateOf(false) }
-    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (editing) {
             var text by remember { mutableStateOf(vm.year?.toString() ?: "") }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RoundButton("−1", {
+                    parseYear(text)?.let { text = (it - 1).coerceAtLeast(1900).toString() }
+                }, enabled = parseYear(text) != null)
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it.filter(Char::isDigit).take(4) },
@@ -166,10 +190,26 @@ private fun YearDisplay(vm: GameViewModel, song: Song, modifier: Modifier) {
                     shape = RoundedCornerShape(18.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
-                RoundButton("OK", { parseYear(text)?.let { vm.correctYear(it); editing = false } }, enabled = parseYear(text) != null, size = 56.dp)
+                RoundButton("+1", {
+                    parseYear(text)?.let { text = (it + 1).coerceAtMost(2099).toString() }
+                }, enabled = parseYear(text) != null)
+                RoundButton("OK", { parseYear(text)?.let { vm.correctYear(it); editing = false } }, enabled = parseYear(text) != null, size = 52.dp)
             }
         } else {
-            RollingYear(vm.year, Modifier.clickable { editing = true })
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                RollingYear(vm.year, Modifier.clickable { editing = true })
+                vm.year?.let { y ->
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(Brand.Sun.copy(alpha = 0.16f))
+                            .border(1.dp, Brand.Sun.copy(alpha = 0.5f), CircleShape)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(eraBadge(y), color = Brand.Sun, fontWeight = FontWeight.Black, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
             Text(
                 when {
                     vm.year == null -> "Jahr wird gesucht…"
@@ -235,31 +275,52 @@ private fun ClassicScoring(vm: GameViewModel, song: Song, color: Color) {
     val hits = listOf(artistOk, titleOk, yearOk, yearExact).count { it }
     val points = if (vm.hint) maxOf(hits - 1, 0) else hits
     if (vm.hint) Text("Tipp genommen: −1 Punkt", style = MaterialTheme.typography.bodySmall, color = Brand.Muted)
-    if (vm.bonus) Text("★ Bonusrunde: doppelte Punkte", color = Brand.Sun, fontWeight = FontWeight.Bold)
-    BigButton(if (vm.buzzer && points == 0) "Weiter  −1" else "Weiter  +${vm.gain(vm.answering, points)}", {
-        vm.sound(if (points > 0) Sfx.Sound.RIGHT else Sfx.Sound.WRONG)
+    if (vm.bonus) PartyPill("★", "Bonusrunde · doppelte Punkte", Brand.Sun)
+    RisikoVerdict(vm, points > 0)
+    val delta = if (vm.buzzer && points == 0) -1 else vm.gain(vm.answering, points)
+    BigButton("Weiter  ${signedPoints(delta)}", {
+        vm.sound(
+            when {
+                points > 0 && vm.canRisk && vm.risk -> Sfx.Sound.BONUS
+                points > 0 -> Sfx.Sound.RIGHT
+                else -> Sfx.Sound.WRONG
+            },
+        )
         vm.score(points, exact = yearExact)
     })
 }
 
-// Multiple Choice: richtig = 2 Punkte (Gemischt: 3). Die Antwort steht fest, also gleich Ton und Vibration.
+// Multiple Choice (2 bzw. 3 Punkte) und Blitz (4..1 nach Tempo, falsch -1).
 @Composable
 private fun ChoiceResult(vm: GameViewModel) {
     val right = vm.picked != null && vm.picked == vm.rightOption
     val haptic = LocalHapticFeedback.current
     LaunchedEffect(Unit) {
         haptic.performHapticFeedback(if (right) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
-        vm.sound(if (right) Sfx.Sound.RIGHT else Sfx.Sound.WRONG)
+        vm.sound(
+            when {
+                right && vm.canRisk && vm.risk -> Sfx.Sound.BONUS
+                right -> Sfx.Sound.RIGHT
+                else -> Sfx.Sound.WRONG
+            },
+        )
     }
     val tipped = vm.picked?.let { vm.options.getOrNull(it) }?.let { (title, artist) -> "Getippt: $title – $artist" } ?: "Nichts getippt."
     if (right) {
-        ResultBadge("✓", "Richtig!", tipped, Brand.Mint, shake = false)
+        val title = if (vm.blitz) "⚡ Blitzschnell! (${vm.blitzPointsLocked}P)" else "Richtig!"
+        ResultBadge("✓", title, tipped, Brand.Mint, shake = false)
     } else {
-        ResultBadge("✗", "Leider falsch", tipped, Brand.Wrong, shake = true)
+        ResultBadge("✗", if (vm.picked == null) "Aufgelöst" else "Leider falsch", tipped, Brand.Wrong, shake = vm.picked != null)
     }
-    val points = if (right) vm.choicePoints else 0
-    if (vm.bonus) Text("★ Bonusrunde: doppelte Punkte", color = Brand.Sun, fontWeight = FontWeight.Bold)
-    BigButton("Weiter  +${vm.gain(vm.answering, points)}", { vm.score(points) })
+    val points = when {
+        right && vm.blitz -> vm.blitzPointsLocked
+        right -> vm.choicePoints
+        vm.blitz && vm.picked != null -> BLITZ_WRONG
+        else -> 0
+    }
+    if (vm.bonus) PartyPill("★", "Bonusrunde · doppelte Punkte", Brand.Sun)
+    RisikoVerdict(vm, points > 0)
+    BigButton("Weiter  ${signedPoints(vm.gain(vm.answering, points))}", { vm.score(points) })
 }
 
 // Intro und Cover: Punkte je nach Stufe, auf der aufgeloest wurde. Intro zaehlt den Titel, Cover den Kuenstler.
@@ -272,18 +333,20 @@ private fun StepResult(vm: GameViewModel) {
         style = MaterialTheme.typography.titleMedium,
         textAlign = TextAlign.Center,
     )
-    if (vm.bonus) Text("★ Bonusrunde: doppelte Punkte", color = Brand.Sun, fontWeight = FontWeight.Bold)
-    BigButton("✓  Erkannt  +${vm.gain(vm.answering, points)}", {
-        vm.sound(Sfx.Sound.RIGHT)
+    if (vm.bonus) PartyPill("★", "Bonusrunde · doppelte Punkte", Brand.Sun)
+    if (vm.canRisk && vm.risk) PartyPill("🎲", "Risiko aktiv: ×2 oder −2!", Brand.Orange)
+    BigButton("✓  Erkannt  ${signedPoints(vm.gain(vm.answering, points))}", {
+        vm.sound(if (vm.canRisk && vm.risk) Sfx.Sound.BONUS else Sfx.Sound.RIGHT)
         vm.score(points)
     })
-    SoftButton("✗  Nicht erkannt", {
+    val missLabel = if (vm.canRisk && vm.risk) "✗  Nicht erkannt  ${signedPoints(RISK_PENALTY)}" else "✗  Nicht erkannt"
+    SoftButton(missLabel, {
         vm.sound(Sfx.Sound.WRONG)
         vm.score(0)
     }, Modifier.fillMaxWidth())
 }
 
-// Jahres-Duell: alle Tipps mit Abstand zum Jahr; wer am naechsten dran war, punktet (genau = 2).
+// Jahres-Duell: alle Tipps sortiert nach Abstand zum echten Jahr; wer am naechsten dran war, punktet (genau = 2).
 @Composable
 private fun DuelResult(vm: GameViewModel) {
     val result = vm.duelResult
@@ -291,22 +354,42 @@ private fun DuelResult(vm: GameViewModel) {
     if (result == null || year == null) {
         Text("Warte auf das Jahr…", color = Brand.Muted)
     } else {
-        vm.scores.indices.forEach { i ->
+        val sorted = vm.scores.indices.sortedBy { i ->
+            vm.guesses[i]?.takeIf { it.length == 4 }?.toIntOrNull()?.let { kotlin.math.abs(it - year) } ?: Int.MAX_VALUE
+        }
+        sorted.forEach { i ->
             val guess = vm.guesses[i]?.takeIf { it.length == 4 }?.toIntOrNull()
-            val points = result[i]?.let { vm.gain(i, it) }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Avatar(initial(vm, i), playerColor(i), 32.dp, ring = points != null)
-                Text(vm.name(i), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val points = result[i]?.let { vm.gain(i, it, withRisk = false) }
+            val exact = guess == year
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (points != null) playerColor(i).copy(alpha = 0.14f) else Brand.PanelHigh.copy(alpha = 0.5f))
+                    .then(if (points != null) Modifier.border(1.dp, playerColor(i).copy(alpha = 0.6f), RoundedCornerShape(16.dp)) else Modifier)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Avatar(initial(vm, i), playerColor(i), 34.dp, ring = points != null)
+                Text(vm.name(i), Modifier.weight(1f), fontWeight = if (points != null) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    guess?.let { "$it · " + if (it == year) "genau!" else "±${kotlin.math.abs(it - year)}" } ?: "–",
-                    color = Brand.Muted,
+                    when {
+                        guess == null -> "–"
+                        exact -> "$guess · 🎯 Volltreffer!"
+                        else -> "$guess · ±${kotlin.math.abs(guess - year)}"
+                    },
+                    color = if (exact) Brand.Sun else Brand.Muted,
+                    fontWeight = if (exact) FontWeight.Bold else FontWeight.Normal,
                 )
-                Text(points?.let { "+$it" } ?: "", color = playerColor(i), fontWeight = FontWeight.Bold)
+                if (points != null) {
+                    Text("+$points", color = playerColor(i), fontWeight = FontWeight.Black)
+                }
             }
         }
         if (result.isEmpty()) Text("Keiner hat geschätzt.", color = Brand.Muted)
     }
-    if (vm.bonus) Text("★ Bonusrunde: doppelte Punkte", color = Brand.Sun, fontWeight = FontWeight.Bold)
+    if (vm.bonus) PartyPill("★", "Bonusrunde · doppelte Punkte", Brand.Sun)
     BigButton("Weiter", {
         vm.sound(if (result.isNullOrEmpty()) Sfx.Sound.WRONG else Sfx.Sound.RIGHT)
         vm.scoreDuel()
@@ -358,11 +441,22 @@ private fun HigherResult(vm: GameViewModel) {
     }
     YearVerdict(vm, right, tipped, tipped)
     val points = if (right == true) 1 else 0
-    if (vm.bonus) Text("★ Bonusrunde: doppelte Punkte", color = Brand.Sun, fontWeight = FontWeight.Bold)
+    if (vm.bonus) PartyPill("★", "Bonusrunde · doppelte Punkte", Brand.Sun)
     if (vm.survival) {
         BigButton(if (right == false) "Serie zu Ende" else "Weiter  +1", vm::scoreSurvival, enabled = right != null)
     } else {
-        BigButton("Weiter  +${vm.gain(vm.answering, points)}", { vm.score(points) }, enabled = right != null)
+        if (right != null) RisikoVerdict(vm, right)
+        BigButton("Weiter  ${signedPoints(vm.gain(vm.answering, points))}", { vm.score(points) }, enabled = right != null)
+    }
+}
+
+@Composable
+private fun RisikoVerdict(vm: GameViewModel, won: Boolean) {
+    if (!vm.canRisk || !vm.risk) return
+    if (won) {
+        PartyPill("🎲", "Risiko gewonnen · Punkte verdoppelt!", Brand.Sun)
+    } else {
+        PartyPill("🎲", "Risiko verzockt · −2 Punkte", Brand.Wrong)
     }
 }
 
@@ -445,7 +539,7 @@ internal fun Scoreboard(vm: GameViewModel, modifier: Modifier = Modifier) {
             // "+3" auf und der neue Stand rollt herein. Sonst saehe man die Punkte nie dazukommen, weil mit dem
             // Werten schon der Bildschirm wechselt.
             val gain = if (vm.screen == Screen.TURN) vm.lastGain.getOrElse(i) { 0 } else 0
-            val pop = remember(vm.history.size, i) { Animatable(if (gain > 0) 0f else 1f) }
+            val pop = remember(vm.history.size, i) { Animatable(if (gain != 0) 0f else 1f) }
             LaunchedEffect(pop) {
                 if (pop.value < 1f) {
                     delay(300)
@@ -454,7 +548,7 @@ internal fun Scoreboard(vm: GameViewModel, modifier: Modifier = Modifier) {
             }
             val shown = if (pop.value < 0.2f) score - gain else score
             val fill by animateFloatAsState(
-                (shown / goal.toFloat()).coerceIn(0f, 1f),
+                (shown.coerceAtLeast(0) / goal.toFloat()).coerceIn(0f, 1f),
                 spring(dampingRatio = 0.7f, stiffness = 120f),
                 label = "fill",
             )
@@ -462,7 +556,7 @@ internal fun Scoreboard(vm: GameViewModel, modifier: Modifier = Modifier) {
                 Avatar(initial(vm, i), color, 36.dp, ring = i == vm.answering && vm.screen != Screen.END)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        vm.name(i) + (if (vm.hitster) "  · ${vm.tokens[i]} Token" else "") +
+                        vm.name(i) + (if (vm.hitster) "  · 🪙${vm.tokens[i]}" else "") +
                             (if (vm.streaks[i] >= 2) "  🔥${vm.streaks[i]}" else "") + if (score > 0 && score == best) "  👑" else "",
                         fontWeight = if (i == vm.answering) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,
@@ -488,7 +582,7 @@ internal fun Scoreboard(vm: GameViewModel, modifier: Modifier = Modifier) {
                     }
                     if (pop.value < 1f) {
                         Text(
-                            "+$gain",
+                            signedPoints(gain),
                             Modifier
                                 // Belegt keinen Platz: schwebt links neben der Zahl, damit die Zeile nicht springt.
                                 .layout { m, c ->
@@ -496,13 +590,13 @@ internal fun Scoreboard(vm: GameViewModel, modifier: Modifier = Modifier) {
                                     layout(0, 0) { p.placeRelative(-p.width - 6.dp.roundToPx(), -p.height / 2) }
                                 }
                                 .graphicsLayer {
-                                    translationY = -26.dp.toPx() * pop.value
+                                    translationY = (if (gain > 0) -26.dp else 22.dp).toPx() * pop.value
                                     alpha = (1.4f * (1f - pop.value)).coerceAtMost(1f)
                                     scaleX = 1.3f - 0.3f * pop.value
                                     scaleY = scaleX
                                 },
                             style = MaterialTheme.typography.titleLarge,
-                            color = color,
+                            color = if (gain > 0) color else Brand.Wrong,
                             fontWeight = FontWeight.Black,
                         )
                     }

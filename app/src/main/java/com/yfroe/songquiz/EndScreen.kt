@@ -9,15 +9,19 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -29,8 +33,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -41,13 +51,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-// Rangliste und Songliste als Text zum Teilen, z.B. in die WhatsApp-Gruppe.
+// Rangliste, Auszeichnungen und Songliste als Text zum Teilen, z.B. in die WhatsApp-Gruppe.
 private fun resultText(vm: GameViewModel): String {
     val ranking = vm.scores.indices.sortedByDescending { vm.scores[it] }
         .mapIndexed { k, i -> "${k + 1}. ${vm.name(i)}: ${vm.scores[i]} ${unit(vm, vm.scores[i])}" }
+    val awards = vm.game.awards(vm::name).map { "${it.emoji} ${it.title}: ${it.winner} (${it.detail})" }
     val highlights = vm.game.highlights(vm::name).map { (label, text) -> "$label: $text" }
     val songs = vm.history.map { (if (it.year > 0) "${it.year}  " else "") + "${it.title} – ${it.artist}" }
     return (listOf("🏆 YFSongQuiz") + ranking +
+        (if (awards.isEmpty()) emptyList() else listOf("", "Auszeichnungen:") + awards) +
         (if (highlights.isEmpty()) emptyList() else listOf("") + highlights) +
         if (songs.isEmpty()) emptyList() else listOf("", "Gespielte Songs:") + songs)
         .joinToString("\n")
@@ -111,6 +123,20 @@ internal fun End(vm: GameViewModel) {
     }, Modifier.fillMaxWidth().enter(8))
     // Letzter Zug hat das Spiel beendet, war aber falsch abgehakt.
     vm.undo?.let { TextButton(onClick = it) { Text("↶ Rückgängig") } }
+
+    if (!vm.survival && vm.game.scoreLog.size >= 2) {
+        Section("Punkteverlauf", Modifier.enter(9)) {
+            ScoreRaceChart(vm)
+        }
+    }
+
+    val awards = vm.game.awards(vm::name)
+    if (awards.isNotEmpty()) {
+        Section("Auszeichnungen", Modifier.enter(9)) {
+            awards.forEach { a -> AwardRow(a) }
+        }
+    }
+
     val highlights = vm.game.highlights(vm::name)
     if (highlights.isNotEmpty()) {
         Section("Highlights", Modifier.enter(9)) {
@@ -141,7 +167,7 @@ internal fun End(vm: GameViewModel) {
     }
 }
 
-// Siegertreppchen: 2. links, 1. in der Mitte, 3. rechts; die Saeulen wachsen nacheinander.
+// Siegertreppchen: 2. links, 1. in der Mitte (mit schwebender Krone), 3. rechts; die Saeulen wachsen nacheinander.
 @Composable
 private fun Podium(top: List<Int>, vm: GameViewModel) {
     val slots = listOfNotNull(
@@ -149,8 +175,11 @@ private fun Podium(top: List<Int>, vm: GameViewModel) {
         top.getOrNull(0)?.let { it to 1 },
         top.getOrNull(2)?.let { it to 3 },
     )
+    val crownBob = rememberInfiniteTransition(label = "crown")
+        .animateFloat(-4f, 4f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "crown")
+    val medals = mapOf(1 to "🥇", 2 to "🥈", 3 to "🥉")
     Row(
-        Modifier.fillMaxWidth().height(290.dp),
+        Modifier.fillMaxWidth().height(310.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.Bottom,
     ) {
@@ -173,19 +202,129 @@ private fun Podium(top: List<Int>, vm: GameViewModel) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Avatar(initial(vm, player), color, if (place == 1) 60.dp else 46.dp, ring = place == 1)
-                Text(vm.name(player), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (place == 1) {
+                    Text(
+                        "👑",
+                        Modifier.graphicsLayer { translationY = crownBob.value * density },
+                        fontSize = 24.sp,
+                    )
+                }
+                Avatar(initial(vm, player), color, if (place == 1) 62.dp else 46.dp, ring = place == 1)
+                Text(vm.name(player), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${vm.scores[player]} ${unit(vm, vm.scores[player])}", style = MaterialTheme.typography.bodySmall, color = Brand.Muted)
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .height(140.dp * grow.value)
-                        .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                        .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
                         .background(Brush.verticalGradient(listOf(color, color.copy(alpha = 0.3f))))
                         .background(Gloss),
                     contentAlignment = Alignment.TopCenter,
                 ) {
-                    Text("$place", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.headlineMedium, color = Brand.Night)
+                    Text(
+                        medals[place] ?: "$place",
+                        Modifier.padding(top = 8.dp),
+                        fontSize = 26.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AwardRow(award: Award) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Brush.horizontalGradient(listOf(Brand.Sun.copy(alpha = 0.14f), Brand.PanelHigh)))
+            .border(1.dp, Brand.Sun.copy(alpha = 0.4f), shape)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).background(Brand.Sun.copy(alpha = 0.2f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(award.emoji, fontSize = 22.sp)
+        }
+        Column(Modifier.weight(1f)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(award.title, fontWeight = FontWeight.Black, color = Brand.Sun)
+                Text("·  ${award.winner}", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(award.detail, style = MaterialTheme.typography.bodySmall, color = Brand.Muted)
+        }
+    }
+}
+
+// Animierter Neon-Liniengraph: zeigt fuer jeden Spieler, wie die Punkte Song fuer Song gewachsen sind.
+@Composable
+private fun ScoreRaceChart(vm: GameViewModel) {
+    val startScores = List(vm.scores.size) { if (vm.hitster) 1 else 0 }
+    val steps = remember(vm.game.scoreLog) { listOf(startScores) + vm.game.scoreLog }
+    val reveal = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(250)
+        reveal.animateTo(1f, tween(1200, easing = FastOutSlowInEasing))
+    }
+    val allValues = steps.flatten()
+    val minVal = minOf(0, allValues.minOrNull() ?: 0)
+    val maxVal = maxOf(minVal + 1, allValues.maxOrNull() ?: 1)
+    val span = (maxVal - minVal).toFloat()
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(170.dp)) {
+            val padX = 12.dp.toPx()
+            val padY = 14.dp.toPx()
+            val w = (size.width - 2 * padX).coerceAtLeast(1f)
+            val h = (size.height - 2 * padY).coerceAtLeast(1f)
+            fun xOf(step: Int) = padX + w * (step / (steps.lastIndex).toFloat().coerceAtLeast(1f))
+            fun yOf(score: Int) = padY + h * (1f - (score - minVal) / span)
+
+            // Dezente Hilfslinien (unten, Mitte, oben + Nulllinie falls jemand ins Minus gerutscht ist)
+            listOf(0f, 0.5f, 1f).forEach { f ->
+                val y = padY + h * f
+                drawLine(Brand.Line.copy(alpha = 0.45f), Offset(padX, y), Offset(size.width - padX, y), 1.dp.toPx())
+            }
+            if (minVal < 0) {
+                val zeroY = yOf(0)
+                drawLine(Color.White.copy(alpha = 0.25f), Offset(padX, zeroY), Offset(size.width - padX, zeroY), 1.5.dp.toPx())
+            }
+
+            clipRect(right = padX + w * reveal.value + 6.dp.toPx()) {
+                vm.scores.indices.forEach { p ->
+                    val color = playerColor(p)
+                    val path = Path()
+                    steps.forEachIndexed { s, row ->
+                        val pt = Offset(xOf(s), yOf(row.getOrElse(p) { 0 }))
+                        if (s == 0) path.moveTo(pt.x, pt.y) else path.lineTo(pt.x, pt.y)
+                    }
+                    // Weiches Leuchten unter der scharfen Linie
+                    drawPath(
+                        path,
+                        color.copy(alpha = 0.28f),
+                        style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                    drawPath(
+                        path,
+                        color,
+                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                    val lastPt = Offset(xOf(steps.lastIndex), yOf(steps.last().getOrElse(p) { 0 }))
+                    drawCircle(color, 5.dp.toPx(), lastPt)
+                    drawCircle(Brand.Night, 2.dp.toPx(), lastPt)
+                }
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            vm.scores.indices.forEach { i ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(playerColor(i)))
+                    Text("${vm.name(i)} (${vm.scores[i]})", style = MaterialTheme.typography.bodySmall, color = Brand.Muted)
                 }
             }
         }
